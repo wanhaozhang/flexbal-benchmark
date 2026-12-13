@@ -4,7 +4,7 @@ import csv, json, tempfile, textwrap, io, tarfile, copy, sys, argparse
 from types import SimpleNamespace
 from unittest.mock import patch
 import numpy as np
-import quality, zipfile, topology, extras
+import quality, zipfile, topology, extras, p50_corr
 import build,driver_adapter as ad,run,routes as b,generate,analyze
 P=run.HERE
 assert __debug__
@@ -90,8 +90,28 @@ def daily_profile():
                     default_capacity=run.resolve_capacity(rec))
 
 
+def calibrated_profile():
+    if 'p50corr' not in run.CASES:
+        raise SystemExit('Generate the calibrated input once with python -B p50_corr.py')
+    rec = run.check_inputs('p50corr')
+    assert run.resolve_capacity(rec) == 78080
+    base = np.load(run.REF / run.RECORDS['p50']['route_path'])
+    ids = np.load(p50_corr.ROOT / rec['route_path'])
+    stats = p50_corr.profile(base, ids)
+    assert 1300 <= stats['peak'] <= 1500 and .08 <= stats['cv'] <= .11
+    assert 2.1 <= stats['adj'] <= 2.4 and .38 <= stats['adj3'] <= .45
+    with np.load(p50_corr.ROOT / rec['meta_path']) as meta:
+        for mode in run.MODES:
+            gate = gate_for(rec, mode)
+            ranks = fake(meta['global_counts'], meta['allocation_cpu'], mode)
+            assert gate(ranks)['numerical_pass']
+            ranks[0]['bitwise_equal']['dx'] = False
+            rejects(lambda: gate(ranks))
+    return stats
+
+
 def packing():
-    aliases = ['p50','p90','cluster90','shift'] + (['rotate90'] if 'rotate90' in run.CASES else [])
+    aliases = ['p50corr','p50','p90','cluster90','shift'] + (['rotate90'] if 'rotate90' in run.CASES else [])
     for alias in aliases:
         with tempfile.TemporaryDirectory(dir=P) as folder,patch.object(run,'run') as upload:
             d=Path(folder);a=dict(case=run.CASES[alias],nodes=[1,2,5,6],mode='on',commit=build.git('rev-parse','HEAD'),folder='/dummy',probe_only=True)
@@ -102,10 +122,10 @@ def packing():
                     dst=d/member.name;dst.parent.mkdir(exist_ok=True)
                     dst.write_bytes(tar.extractfile(member).read())
             lock=json.loads((d/'source_lock.json').read_bytes())
-            if alias in ('p50', 'p90'):
+            if alias in ('p50corr', 'p50', 'p90'):
                 assert a['cap'] == lock['capacity'] == 78080
             assert all(b.sha(d/k)==h for k,h in lock['inputs'].items())
-            if alias == 'p50':
+            if alias in ('p50', 'p50corr'):
                 ref = d / 'results' / 'base'
                 ref.mkdir(parents=True)
                 (ref / 'job.json').write_bytes((d / 'job.json').read_bytes())
@@ -243,7 +263,7 @@ if __name__=='__main__':
     ap.add_argument('--archive-inputs', type=Path, help='Optional local 78-input ZIP for external cases')
     args=ap.parse_args()
     for f in P.glob('*.py'):compile(f.read_bytes(),str(f),'exec')
-    result=dict(cpu_only=True,p50=daily_profile(),manifest=b.sha(run.REF/'manifest.csv'),**dataset(),**extension_checks())
+    result=dict(cpu_only=True,p50=daily_profile(),p50corr=calibrated_profile(),manifest=b.sha(run.REF/'manifest.csv'),**dataset(),**extension_checks())
     result['total_cases'] = len(run.CASES)
     if (run.REPO/'.git').exists():
         result.update(operator=build.git('rev-parse','HEAD'),**packing())
@@ -253,6 +273,9 @@ if __name__=='__main__':
         with tempfile.TemporaryDirectory(dir=P) as d:
             root=Path(d)/'check';generate.build(root)
             compare_rebuild(run.REF, root)
+            calibrated = Path(d) / 'calibrated'
+            p50_corr.build(calibrated, root)
+            compare_rebuild(p50_corr.ROOT, calibrated)
             if 'local90' in run.CASES:
                 if 'd0src' in run.CASES and not (args.v1 or args.archive_inputs):
                     # Source only the six external originals from this installation.

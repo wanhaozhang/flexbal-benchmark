@@ -23,7 +23,7 @@ def load_job(path):
         raise ValueError('Missing wheel or driver evidence')
     report = analyze.read(path / 'report.json')
     ranks = report['ranks']
-    quality.validate_placement(ranks, run.REF / rec['meta_path'], 'on')
+    quality.validate_placement(ranks, run.ROOTS[alias] / rec['meta_path'], 'on')
     record['driver'] = lock['files']
     record['layout'] = [{key: r[key] for key in ('physical_slot_counts', 'replica_copies',
                          'plan_digest', 'identity_execution')} for r in ranks]

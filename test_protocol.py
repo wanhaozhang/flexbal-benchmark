@@ -34,7 +34,7 @@ def fixture(root, name, mode, ms, block, time, order='native,on', wheel='a', cap
     lock = dict(files={'driver': 'd' * 64}, candidate=candidate, commit=job['commit'], capacity=cap, trial=trial, mode=mode,
                 protocol=job['protocol'], meta=rec['meta_path'], route=rec['route_path'],
                 inputs={rec[k + '_path']: rec[k + '_sha256'] for k in ('meta', 'route')})
-    with np.load(run.REF / rec['meta_path']) as meta:
+    with np.load(run.ROOTS[alias] / rec['meta_path']) as meta:
         ranks = verify.fake(meta['global_counts'], meta['allocation_cpu'], mode)
     for r in ranks:
         if mode != 'on':
@@ -171,7 +171,7 @@ class TestProtocol(unittest.TestCase):
             verify.compare_npz(a, b)
 
     def test_plan(self):
-        primary = 'python -B run.py p50-on --nodes 1256 --capacity 78080'
+        primary = 'python -B run.py p50corr-on --nodes 1256 --capacity 78080'
         secondary = 'python -B run.py p90-on --nodes 1256 --capacity 78080'
         self.assertEqual(list(plan.commands('trial', 'first', '1256')), [primary])
         self.assertEqual(list(plan.commands('trial', 'check', '1256')), [primary, secondary])
@@ -212,6 +212,16 @@ class TestProtocol(unittest.TestCase):
             other = fixture(self.root, name, 'on', 8, None, 3, alias=alias, cap=cap)
             with self.assertRaisesRegex(ValueError, name[:3]):
                 compare_on.compare(a, other)
+
+    def test_calibrated(self):
+        self.assertEqual(run.resolve_capacity(run.check_inputs('p50corr')), 78080)
+        self.assertTrue(verify.calibrated_profile())
+        base = fixture(self.root, 'base', 'on', 10, None, 1, alias='p50corr')
+        candidate = fixture(self.root, 'candidate', 'on', 9, None, 2, alias='p50corr', version='2', wheel='b')
+        self.assertEqual(len(compare_on.compare(base, candidate)[2]), 6)
+        legacy = fixture(self.root, 'legacy', 'on', 9, None, 3, alias='p50')
+        with self.assertRaisesRegex(ValueError, 'case'):
+            compare_on.compare(base, legacy)
 
     def test_on_drift(self):
         a = fixture(self.root, 'base', 'on', 10, None, 1, alias='p50')

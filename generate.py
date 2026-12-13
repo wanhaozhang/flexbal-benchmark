@@ -80,4 +80,9 @@ def build(root):
     finish()
 if __name__=='__main__':
     ap=argparse.ArgumentParser();ap.add_argument('--out',type=Path,default=P/'reference')
-    build(ap.parse_args().out)
+    dest = ap.parse_args().out
+    build(dest)
+    if dest.resolve() == (P / 'reference').resolve():
+        import p50_corr
+        if not p50_corr.ROOT.exists():
+            p50_corr.build()

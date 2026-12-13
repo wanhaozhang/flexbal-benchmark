@@ -99,9 +99,11 @@ def traffic(c):
 
 def audit(data, out):
     rows = []
-    for name in ('p50', 'random50', 'cluster50', 'p90'):
+    for name in ('p50', 'random50', 'cluster50', 'p90', 'p50corr'):
+        if name not in run.RECORDS:
+            continue
         rec = run.check_inputs(name)
-        ids = np.load(run.REF / rec['route_path'])
+        ids = np.load(run.ROOTS[name] / rec['route_path'])
         rows.append(dict(group='bench', key=name, **traffic(routes.count_routes(ids, 4096)),
                          **locality(ids, np.arange(1, 131072) % 4096 != 0)))
     raw = dict(dodoco(data / 'dodoco_data'))

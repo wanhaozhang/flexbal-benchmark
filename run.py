@@ -1,4 +1,4 @@
-"""EP32 200B. One foreground run only, e.g. python run.py p50-on."""
+"""EP32 200B. One foreground run only, e.g. python run.py p50corr-on."""
 from build import HERE,REPO,ROOT,BASE,IMAGE,USER,GROUP,IFACE,lab,git,run,ssh,build
 import argparse,subprocess as sp,concurrent.futures as cf,time,sys,shlex,hashlib,tarfile,io,json,secrets,csv,datetime
 import numpy as np
@@ -10,7 +10,7 @@ if not __debug__: raise RuntimeError('Run with assertions enabled')
 REF=HERE/'reference'
 if not (REF/'manifest.csv').is_file():raise SystemExit('Generate inputs locally with python -B generate.py')
 RECORDS, ROOTS = {}, {}
-for folder in (REF, HERE/'extensions', HERE/'traces'):
+for folder in (REF, HERE/'calibrated', HERE/'extensions', HERE/'traces'):
     if not (folder/'manifest.csv').is_file():
         continue
     with (folder/'manifest.csv').open(encoding='utf-8-sig') as stream:
@@ -27,7 +27,7 @@ CASES={k:v['case'] for k,v in RECORDS.items()}
 if len(set(CASES.values())) != len(CASES):
     raise ValueError('Duplicate case name')
 CORE = [alias for alias in RECORDS if ROOTS[alias] == REF]
-DAILY_CASES = ('dev_p50', 'dev_p90')
+DAILY_CASES = ('dev_p50_corr', 'dev_p50', 'dev_p90')
 DAILY_CAPACITY = 78080
 
 
@@ -54,6 +54,11 @@ def check_inputs(alias):
     if ref == REF:
         from generate import tags
         expected = tags[rec['case']]['sha']
+    elif ref == HERE/'calibrated':
+        import p50_corr
+        if alias != p50_corr.ALIAS or rec['case'] != p50_corr.NAME:
+            raise ValueError('Unknown calibrated replay')
+        expected = p50_corr.SHA
     elif ref == HERE/'extensions':
         from extras import SPECS
         expected = next(s['sha'] for s in SPECS if s['alias']==alias)
@@ -326,6 +331,8 @@ def main():
     ap.add_argument('--order', help='Predeclared mode order, e.g. native,fixed,on')
     ap.add_argument('--dw-rtol', type=float, default=quality.DEFAULT_DW_RTOL)
     ap.add_argument('--reverse-pair', action='store_true', help='Also validate F1 F2 B2 B1 before warmup')
+    if len(sys.argv) > 1 and sys.argv[1].startswith('p50corr-') and 'p50corr' not in CASES:
+        ap.error('Generate the calibrated input once with python -B p50_corr.py')
     args=ap.parse_args()
     if args.case=='status':
         parallel([1,2,3,5,6,7,8],status);return

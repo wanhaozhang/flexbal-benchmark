@@ -1,8 +1,8 @@
-# EP32 200B · FlexBal W8A8 基准 V2.2
+# EP32 200B · FlexBal W8A8 基准 V2.3
 
 独立目录，供本机 Windows PowerShell 控制实验室四节点。V1 输入、入口和服务器上的旧结果保持原样。当前适配基线为独立的 repo，提交 1ed1355c85bf2b015b336ca80ee14458c4a524cf。测试规格为 EP32，每卡 M4096，H3584，FFN1792，256 个路由专家，Top8，8 个本地专家，1 个同宽共享专家。主权重和梯度 BF16，路由权重 BF16 舍入，2D MXFP8，SwiGLU，limit 0，scale 1，UDMA mask 31。
 
-**验收边界** 本版已用 CPU 复核 15,200 条采集、112 帧回放、驱动适配和统计反例，尚未运行 NPU。原 V2 的无设备预检不能代替本版上机。先看 [V2.1 协议](docs/V2.1.md)、[112 帧指标](docs/topology.csv) 和 [模型与投影](PLAN.md)。
+**验收边界** 本版已用 CPU 复核 15,200 条采集、原 112 帧回放及校准 P50、驱动适配和统计反例，尚未运行 NPU。原 V2 的无设备预检不能代替本版上机。先看 [V2.1 协议](docs/V2.1.md)、[112 帧指标](docs/topology.csv) 和 [模型与投影](PLAN.md)。
 
 ## 1. 环境与快速检查
 
@@ -16,7 +16,7 @@ python -B -m unittest -v test_protocol
 python -B run.py list
 ```
 
-已有 `reference/` 时跳过 `generate.py`。日常只用核心输入。`verify.py --rebuild` 在临时目录校验已安装的数据，不占设备。只有最终验收才需要 `extras.py`。
+已有 `reference/` 时跳过 `generate.py`。若尚无 `calibrated/`，先单独运行 `python -B p50_corr.py`，再做验证。新版只重排原 P50 整行 Top8，详见[校准说明](docs/P50-corr.md)。`verify.py --rebuild` 在临时目录校验已安装的数据，不占设备。只有最终验收才需要 `extras.py`。
 
 四机运行要求本地 repo/ 下有兼容的独立 DeepEP Git 仓库（基线提交见上方）。有访问权限时可执行以下两条命令，仅用于首次建立独立算子目录。
 
@@ -35,15 +35,15 @@ git -C repo checkout --detach 1ed1355c85bf2b015b336ca80ee14458c4a524cf
 
 ```powershell
 python -B run.py status
-python -B run.py p50-on --nodes 1256 --probe
+python -B run.py p50corr-on --nodes 1256 --probe
 ```
 
 ## 3. 日常只跑一条，按需补第二条
 
-在本仓库根目录运行。首先核实 `git -C repo status -sb` 和 `git -C repo rev-parse HEAD`。在未改动基线上执行一次下方命令，保存打印的结果目录名。每次只改 `repo/` 中一项算子逻辑，再执行一次同样命令。
+原 `p50-on` 保留为均摊来源对照。日常选 `p50corr-on`，只需跑这一条。在本仓库根目录运行。首先核实 `git -C repo status -sb` 和 `git -C repo rev-parse HEAD`。在未改动基线上执行一次下方命令，保存打印的结果目录名。每次只改 `repo/` 中一项算子逻辑，再执行一次同样命令。
 
 ~~~powershell
-python -B run.py p50-on --nodes 1256
+python -B run.py p50corr-on --nodes 1256
 ~~~
 
 先验精度，再预热 5 次、采样 30 次。直接运行、`plan.py` 打印的命令、预检、Timer 和同场景的 Fixed 均默认使用 78,080。`run.py list` 里的 minimum 57,088 为 P50 最小容量。显式 `--capacity 57088` 只用于复查旧口径，不能与新基线混比。新旧协议的哈希也不同，切换到本版本后请重新留基线。
@@ -71,7 +71,7 @@ python -B compare_on.py results/基线目录名 results/候选目录名
 静态 ON 场景可以再做一次独立 Timer 采集，须使用同一份源码、相同输入、拓扑和容量，提供已通过的性能作业目录名。动态场景禁用 Timer，以免误把第 0 帧当成整个序列。以下命令里的名称请替换成实际 results 子目录名。
 
 ```powershell
-python -B run.py p50-on --nodes 1256 --timer 已通过的性能目录名
+python -B run.py p50corr-on --nodes 1256 --timer 已通过的性能目录名
 python -B fetch_traces.py 打点目录名
 ```
 

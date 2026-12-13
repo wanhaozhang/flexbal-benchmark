@@ -1,11 +1,13 @@
 # FlexBal Benchmark · EP32 200B
 
-**每轮只跑一次 `p50-on`。** 固定 EP32、M4096、接收容量 78,080、Timer OFF。先在未改动的算子上留一次基线，再改一个变量，同条件测候选。两次保留各自的结果目录。
+**每轮只跑一次 `p50corr-on`。** 固定 EP32、M4096、接收容量 78,080、Timer OFF。先在未改动的算子上留一次基线，再改一个变量，同条件测候选。两次保留各自的结果目录。
 
 ~~~powershell
-python -B run.py p50-on --nodes 1256
+python -B run.py p50corr-on --nodes 1256
 python -B compare_on.py results/基线目录名 results/候选目录名
 ~~~
+
+从旧版升级且已有 `reference/` 时，先执行一次 `python -B p50_corr.py` 生成 `calibrated/`。新克隆按下文运行 `generate.py` 即可。旧命令 `p50-on` 继续使用原输入。两者不能混比，首次切换请先用未改的算子重测基线。
 
 第二行在两次作业都通过后运行，替换目录名。它会检查输入、物理分配、环境和输出，列出主核与完整 Event 的 F、B、F+B 时间及 MFU。单次对照只用于筛选改动。判断开启均衡的净收益还需同版本 Fixed → ON。
 
@@ -13,7 +15,7 @@ python -B compare_on.py results/基线目录名 results/候选目录名
 
 [P50 外部路由复核与可选 L52 导入](docs/P50-external.md)包含 DODOCO、Core12345 的 CPU 对照和通信热点分析。
 
-**[上机指南](START_HERE.md) · [为什么选这两条](PLAN.md) · [最终验收和统计口径](docs/V2.1.md)**
+**[校准方法与验收](docs/P50-corr.md) · [上机指南](START_HERE.md) · [为什么选这两条](PLAN.md) · [最终验收和统计口径](docs/V2.1.md)**
 
 | 项目 | 规格 |
 |---|---|
@@ -21,7 +23,7 @@ python -B compare_on.py results/基线目录名 results/候选目录名
 | 模型 | H3584，FFN1792，E256，Top8，8 个本地路由专家和 1 个同宽共享专家 |
 | 数值 | MXFP8 W8A8，BF16 主权重、梯度和路由权重，SwiGLU |
 | 算子基线 | [DeepEP 1ed1355](https://github.com/WanhaoZhang/DeepEP/commit/1ed1355c85bf2b015b336ca80ee14458c4a524cf)，device Planner、proportional 配额 |
-| 负载 | 日常 P50，按需补 P90。最终验收使用冻结的 48 个分层样本 |
+| 负载 | 日常使用校准后的 P50，按需补 P90。最终验收使用冻结的 48 个分层样本 |
 | 验证 | 本版已做 CPU 重建、数据审计和脚本回归。尚无本版 NPU 实测 |
 
 ## 从干净克隆开始
@@ -36,7 +38,7 @@ python -B -m unittest -v test_protocol
 python -B plan.py
 ```
 
-已有 `reference/` 时跳过生成。日常只需要原有核心输入，无需准备扩展包。先在本地配置 `repo/` 和 `lab.local.json`，按[运行指南](START_HERE.md)协调设备后逐条运行。`python -B analyze.py` 会把通过验收的单次 ON 结果写入 `results/performance.csv`。
+已有 `reference/` 时跳过生成。缺少 `calibrated/` 时单独运行 `python -B p50_corr.py`。日常使用核心输入和校准后的 P50，无需准备扩展包。先在本地配置 `repo/` 和 `lab.local.json`，按[运行指南](START_HERE.md)协调设备后逐条运行。`python -B analyze.py` 会把通过验收的单次 ON 结果写入 `results/performance.csv`。
 
 ## 代码定版后再做大规模验收
 
