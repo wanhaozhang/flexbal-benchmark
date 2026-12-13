@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
@@ -167,14 +168,34 @@ class TestProtocol(unittest.TestCase):
             verify.compare_npz(a, b)
 
     def test_plan(self):
-        lines = list(plan.commands('first', 'first', '1256'))
-        self.assertEqual(len(lines), 10)
-        self.assertTrue(all('--capacity 78080' in line for line in lines))
+        primary = 'python -B run.py p90-on --nodes 1256 --capacity 78080'
+        secondary = 'python -B run.py p50-on --nodes 1256 --capacity 78080'
+        self.assertEqual(list(plan.commands('trial', 'first', '1256')), [primary])
+        self.assertEqual(list(plan.commands('trial', 'check', '1256')), [primary, secondary])
+        with self.assertRaises(ValueError):
+            list(plan.commands('trial', 'first', '1256', 1))
         for args in [(None, 'fixed,on', 'fixed', .02, False, 1), ('x', None, 'on', .02, False, 1),
                      ('x', 'on,on', 'on', .02, False, 1), (None, None, 'on', .02, True, 1),
                      (None, None, 'on', float('nan'), False, 1)]:
             with self.assertRaises(ValueError):
                 run.trial_options(*args)
+
+    def test_panel_batches(self):
+        # Exercise the full schedule even in a fresh checkout without extensions.
+        panel = [s['alias'] for s in plan.SPECS if s['weight']]
+        self.assertEqual(len(panel), 48)
+        self.assertFalse({'p50', 'p90'} & set(panel))
+        records = {name: dict(native_capacity='78080') for name in panel}
+        records[panel[-1]] = dict(native_capacity='107008')
+        with patch.dict(run.RECORDS, records), patch.dict(run.CASES, {k: 'extra_' + k for k in panel}):
+            full = list(plan.commands('final', 'panel', '1256'))
+            chunks = [list(plan.commands('final', 'panel', '1256', i)) for i in range(1, 25)]
+            self.assertTrue(all(len(chunk) == 8 for chunk in chunks))
+            self.assertEqual([cmd for chunk in chunks for cmd in chunk], full)
+            self.assertTrue(all('--capacity 107008' in cmd for cmd in full))
+            for i in (0, 25):
+                with self.assertRaises(ValueError):
+                    list(plan.commands('final', 'panel', '1256', i))
 
     def test_trace_preserves_ids(self):
         path = self.root / 'one.npy'

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import numpy as np
 import routes
+import generate
 from extras import SPECS, SEED
 
 
@@ -59,6 +60,16 @@ def verify(folder):
             weight = 0
         assert list(keys[index]) == spec['key'] and weight == spec['weight'], (alias, keys[index])
         assert np.array_equal(vectors[index], spec['counts']), alias
+    # Check the two existing development anchors against the full projection.
+    for name in ('dev_p90', 'dev_p50'):
+        frame, = generate.tags[name]['frames']
+        index = keys.index(tuple(frame['key']))
+        assert np.array_equal(vectors[index], frame['counts']), name
+        assert index not in {i for i, _ in sample.values()}, 'Development record reused in final panel'
+        for metric in ('rank_peak_ratio', 'moved_fraction', 'max_physical_expert_rows'):
+            value = stats[index][metric]
+            percentile = 100 * sum(row[metric] <= value for row in stats) / len(stats)
+            print(name, metric, round(value, 6), f'percentile={percentile:.2f}')
     print(f'{len(keys)} CPU plans, {len(specs)} frozen selections verified')
     for metric in ('rank_peak_ratio', 'moved_fraction', 'max_remote_owner', 'max_physical_expert_rows'):
         full = np.mean([s[metric] for s in stats])

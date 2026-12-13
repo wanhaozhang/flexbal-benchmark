@@ -11,13 +11,12 @@
 ```powershell
 python -m pip install -r requirements.txt
 python -B generate.py
-python -B extras.py
 python -B verify.py --rebuild
 python -B -m unittest -v test_protocol
 python -B run.py list
 ```
 
-生成器保留已有 reference/ 和 extensions/，已有输入时跳过对应生成步骤。要同时启用 12 个外部对照，首次生成时改用 python -B extras.py --archive /path/to/FlexBal_EP32_78_inputs.zip。使用 verify.py --rebuild 在临时目录复核。可选脚本 init_inputs.py 用于从本机同级目录的原始日志及 V1 复核投影，生成的 capture.json 不入库。
+已有 `reference/` 时跳过 `generate.py`。日常只用核心输入。`verify.py --rebuild` 在临时目录校验已安装的数据，不占设备。只有最终验收才需要 `extras.py`。
 
 四机运行要求本地 repo/ 下有兼容的独立 DeepEP Git 仓库（基线提交见上方）。有访问权限时可执行以下两条命令，仅用于首次建立独立算子目录。
 
@@ -39,51 +38,36 @@ python -B run.py status
 python -B run.py p90-on --nodes 1256 --probe
 ```
 
-运行下面的命令会打印三组轮换顺序的 P90 对照和一个同容量 balanced-on。保存该次生成的命令，按顺序逐行执行，每次确认设备已释放再执行下一行。运行前先协调其他会话。一次失败就保留该组记录，重测用新的组号。
+## 3. 日常只跑一条，按需补第二条
+
+每次改动先跑高偏载。以下是正式运行命令，`python -B plan.py` 只打印这条命令。
 
 ~~~powershell
-python -B plan.py --nodes 1256
+python -B run.py p90-on --nodes 1256 --capacity 78080
 ~~~
 
-例如第一组如下，示例组号仅使用一次。三条命令后可直接分析首组。单独执行 python -B run.py p90-on 也可查看 MFU，但不会参与收益统计。
+如果高偏载有改善，或准备保留这次改动，补一条中等偏载检查回退。已跑过同版本 P90 不需要重跑。`python -B plan.py --suite check` 可查看两条命令。
 
 ~~~powershell
-python -B run.py p90-native --nodes 1256 --capacity 78080 --block-id p90-a1 --order "native,fixed,on"
-python -B run.py p90-fixed  --nodes 1256 --capacity 78080 --block-id p90-a1 --order "native,fixed,on"
-python -B run.py p90-on     --nodes 1256 --capacity 78080 --block-id p90-a1 --order "native,fixed,on"
-python -B analyze.py
+python -B run.py p50-on --nodes 1256 --capacity 78080
 ~~~
 
-## 3. 如何挑场景
+每条作业都先验精度，再做 5 次预热和 30 次采样。先看主核 F+B 的 P50 和 MFU，再查完整 Event 的 P50、P95 有无退化。前向、反向分项用于定位。两条固定路由分开看，避免直接平均。P50 路由原始默认容量为 57,088，日常计划显式设为 78,080，历史结果需先核对容量。仅在需要定位瓶颈时另开同场景 Timer。
 
-将别名和模式用短横线连接，每个别名都支持 native、fixed、on。示例为 python -B run.py peak90-on --nodes 1256。默认采用每个场景的 256 行对齐安全容量，三种模式一致。若要隔离固定容量影响可在同组所有命令后加 --capacity 98816，这是原 22 场景最大对齐容量，部分扩展输入需要更大容量；需另行验证设备内存。保留默认结果，两个容量分开统计。
-
-| 别名 | 用途 |
-|---|---|
-| balanced、p50、p90 | 与 V1 同 SHA256 的基础回归 |
-| below、above、light | 1.15 阈值两侧和约 1.30 倍轻偏载 |
-| p99、h50、h90 | 尾部和保留记录 |
-| node50、hot90 | 来自其他原始记录的近似匹配对照 |
-| peak50、peak90 | 逐卡总量不变，强化单专家热点 |
-| slice50、slice90 | 取 E256 专家切片再归一化 |
-| random50、random90 | Top8 行在来源卡间随机重排 |
-| cluster50、cluster90 | 同一组 Top8 行在来源卡间聚集 |
-| early、late、shift | 五帧动态轮换，逐帧验收，30 次正式采样中各帧 6 次 |
-
-看物理槽峰值优先比较 p90 与 hot90，通信压力看 local90 与 rotate90，梯度归主看 maxout。原 V2 可比较 p90、peak90、random90、cluster90。四者每卡总量相同，默认容量都是 78080。peak90 的最热专家为 36942 行，原 P90 为 26841 行。其余三者的专家计数和 Top8 行集合完全相同，CPU 预计 ON 最忙跨节点卡对分别为 1029、1109、4740 行。这些为任务行数，不能直接折算为真实带宽或耗时。
+代码冻结后，执行 `python -B extras.py` 准备 48 个固定样本，已有 `extensions/` 则跳过。`python -B plan.py --suite panel --batch 1` 打印首批两个样本。按[最终验收说明](docs/V2.1.md)分批完成，保留同一提交、节点顺序、容量和 wheel。
 
 ## 4. 查看结果和打点
 
 每个作业有独立的 results/时间-场景-随机号/ 目录。job.json 记录服务器 folder，source_lock.json 记录源码和输入。无卡探针只有 probe 日志，无性能。设备精度成功后才计时，检查 checks.json、report.json 和 summary.json。完整 32 rank 的 profiler 保存在服务器对应 folder/out/。analyze.py 从已通过的原始报告重新计算，按代码、wheel、路由、元数据、节点顺序、容量、镜像和脚本哈希分组，跳过预检、Timer、失败和未完成作业。
 
-- performance.csv 含前向、反向、配对的完整 Event 与主核时间、MFU、每帧及每轮最慢卡。
-- 先查看 exclusions.csv，再看 blocks.csv 中同组原始时间。comparisons.csv 按完整组汇总，Fixed 到 ON 衡量重分配净收益，Native 到 ON 衡量整体接入。weighted.csv 仅在 48 个分层案例齐全且配置一致时输出加权结果。
+- 日常执行 `python -B analyze.py`，查看 `results/performance.csv`。单独 ON 作业没有 block，出现在 exclusions.csv 仅表示不参与跨模式配对，合格的性能数据仍会保留。
+- 最终验收时先查看 exclusions.csv，再看 blocks.csv 中同组原始时间。comparisons.csv 按完整组汇总，Fixed 到 ON 衡量重分配净收益，Native 到 ON 衡量整体接入。weighted.csv 仅在 48 个分层案例齐全且配置一致时输出加权结果。
 - dw_errors.csv 和 cross_mode_hashes.csv 用于定位未拆分梯度差异与跨模式输出哈希差异。
 
 静态 ON 场景可以再做一次独立 Timer 采集，须使用同一份源码、相同输入、拓扑和容量，提供已通过的性能作业目录名。动态场景禁用 Timer，以免误把第 0 帧当成整个序列。以下命令里的名称请替换成实际 results 子目录名。
 
 ```powershell
-python -B run.py peak90-on --nodes 1256 --timer <已通过的性能目录名>
+python -B run.py p90-on --nodes 1256 --capacity 78080 --timer <已通过的性能目录名>
 python -B fetch_traces.py <打点目录名>
 ```
 
