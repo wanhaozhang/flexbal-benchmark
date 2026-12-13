@@ -1,0 +1,12 @@
+{
+  "user": "runner",
+  "group": 1000,
+  "ssh_host": "node{node}.example.invalid",
+  "data_host": "192.0.2.{node}",
+  "interface": "eth0",
+  "ROOT": "/shared/bench",
+  "CACHE": "/shared/wheel-cache",
+  "BASE": "/shared/build-template",
+  "REF": "/shared/dependencies",
+  "IMAGE": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+}
