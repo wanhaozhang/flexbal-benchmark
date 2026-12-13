@@ -70,8 +70,28 @@ def dataset():
                         ranks[1]['bitwise_equal']['dx']=True;ranks[1]['physical_slot_counts'][0]+=1
                         rejects(lambda:gate(ranks,i))
     return dict(cases=22,frames=34,mode_frame_checks=102,negative_gate_checks=170)
+def daily_profile():
+    rec = run.check_inputs('p50')
+    assert rec['route_sha256'] == '9546c3e8ef3f17e33fd5453b162ab821363b01e3fe6fd4526a214565de3ebac1'
+    with np.load(run.REF / rec['meta_path']) as meta:
+        src = meta['source_counts']
+        a = meta['allocation_cpu']
+        home = a[np.arange(256), np.arange(256) // 8]
+        assert np.count_nonzero(src) == 8192 and np.ptp(src, axis=0).max() == 1
+        assert a.sum(0).max() == 32928 and a.max() == 15621
+        assert int(home[home > 0].min()) == 387
+        peers = {}
+        for alias in ('p50', 'random50', 'cluster50'):
+            with np.load(run.REF / run.RECORDS[alias]['meta_path']) as other:
+                np.testing.assert_array_equal(other['allocation_cpu'], a)
+                peers[alias] = int(other['peer_rows_on_cpu'].max())
+        assert peers == dict(p50=1030, random50=1107, cluster50=4337)
+        return dict(source_spread_max=1, min_active_home_rows=387, max_rank_pair_rows=peers,
+                    default_capacity=run.resolve_capacity(rec))
+
+
 def packing():
-    aliases = ['p90','cluster90','shift'] + (['rotate90'] if 'rotate90' in run.CASES else [])
+    aliases = ['p50','p90','cluster90','shift'] + (['rotate90'] if 'rotate90' in run.CASES else [])
     for alias in aliases:
         with tempfile.TemporaryDirectory(dir=P) as folder,patch.object(run,'run') as upload:
             d=Path(folder);a=dict(case=run.CASES[alias],nodes=[1,2,5,6],mode='on',commit=build.git('rev-parse','HEAD'),folder='/dummy',probe_only=True)
@@ -82,7 +102,22 @@ def packing():
                     dst=d/member.name;dst.parent.mkdir(exist_ok=True)
                     dst.write_bytes(tar.extractfile(member).read())
             lock=json.loads((d/'source_lock.json').read_bytes())
+            if alias in ('p50', 'p90'):
+                assert a['cap'] == lock['capacity'] == 78080
             assert all(b.sha(d/k)==h for k,h in lock['inputs'].items())
+            if alias == 'p50':
+                ref = d / 'results' / 'base'
+                ref.mkdir(parents=True)
+                (ref / 'job.json').write_bytes((d / 'job.json').read_bytes())
+                (d / 'launch.sh').write_bytes((P / 'launch.sh').read_bytes())
+                timer = dict(a, timer=True, reference='base')
+                with patch.object(run, 'HERE', d):
+                    run.prepare(timer, {i: dict(uid=1, gid=1) for i in timer['nodes']}, d)
+                timer_lock = json.loads((d / 'source_lock.json').read_bytes())
+                assert timer_lock['capacity'] == lock['capacity']
+                assert timer_lock['protocol'] == lock['protocol']
+                assert 'timer.enabled' in timer_lock['inputs']
+                assert 'timer.enabled' not in lock['inputs']
             with patch.object(ad,'ROOT',d):
                 f,s=ad.adapted_source(run.REPO);compile(s,str(f),'exec')
                 assert s.index('EP{world}_ACCURACY_PASS_BEFORE_WARMUP') < s.index('            for _ in range(args.warmup):')
@@ -97,7 +132,7 @@ def packing():
                 for _ in range(2):
                     assert [env['next_frame']() for j in range(35)][5:]==[j%a['frames'] for j in range(30)]
                     env['replay_log'].clear()
-    return dict(pack_and_compile=len(aliases),driver_cycle_tests=len(aliases)*2,reverse_schedule=True)
+    return dict(p50_timer_pack=True,pack_and_compile=len(aliases),driver_cycle_tests=len(aliases)*2,reverse_schedule=True)
 
 
 def exercise_reverse(source):
@@ -208,7 +243,7 @@ if __name__=='__main__':
     ap.add_argument('--archive-inputs', type=Path, help='Optional local 78-input ZIP for external cases')
     args=ap.parse_args()
     for f in P.glob('*.py'):compile(f.read_bytes(),str(f),'exec')
-    result=dict(cpu_only=True,manifest=b.sha(run.REF/'manifest.csv'),**dataset(),**extension_checks())
+    result=dict(cpu_only=True,p50=daily_profile(),manifest=b.sha(run.REF/'manifest.csv'),**dataset(),**extension_checks())
     result['total_cases'] = len(run.CASES)
     if (run.REPO/'.git').exists():
         result.update(operator=build.git('rev-parse','HEAD'),**packing())

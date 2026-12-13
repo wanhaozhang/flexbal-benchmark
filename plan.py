@@ -1,4 +1,4 @@
-"""Print one P90 ON job by default. Never connects to the lab or launches jobs."""
+"""Print one P50 ON job by default. Never connects to the lab or launches jobs."""
 import argparse
 import datetime
 import re
@@ -16,10 +16,9 @@ def commands(prefix, suite, nodes, batch=None):
     if suite in ('first', 'check'):
         # Keep the primary job identical in both plans. A single ON run measures
         # latency/MFU, it cannot stand in for a matched Fixed -> ON comparison.
-        for case in (('p90',) if suite == 'first' else ('p90', 'p50')):
-            if int(run.RECORDS[case]['native_capacity']) > 78080:
-                raise ValueError('Daily input exceeds the frozen capacity')
-            yield f'python -B run.py {case}-on --nodes {nodes} --capacity 78080'
+        for case in (('p50',) if suite == 'first' else ('p50', 'p90')):
+            cap = run.resolve_capacity(run.RECORDS[case])
+            yield f'python -B run.py {case}-on --nodes {nodes} --capacity {cap}'
         return
 
     panel = [r['alias'] for r in SPECS if r['weight']]
@@ -45,7 +44,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prefix', default=datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))
     parser.add_argument('--suite', choices=['first', 'check', 'panel', 'network', 'return'], default='first',
-                        help='first: P90 ON only (default). check: P90 ON and P50 ON. panel: final evaluation.')
+                        help='first: P50 ON only (default). check: P50 ON and P90 ON. panel: final evaluation.')
     parser.add_argument('--batch', type=int, help='Print only two of the 48 final panel cases (1..24)')
     parser.add_argument('--nodes', default='1256')
     args = parser.parse_args()

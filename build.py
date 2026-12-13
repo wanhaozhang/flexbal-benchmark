@@ -53,7 +53,8 @@ def build(n=1,kind='perf'):
     tree=git('rev-parse',head+'^{tree}')
     cached=CACHE+'/'+head+'-'+kind
     # Read-only reuse only when the release matches exactly. All new builds go to V2.
-    if head=='6cbf520029e5b89ca2a09281178bb6ca3ca71b12':
+    if head in ('6cbf520029e5b89ca2a09281178bb6ca3ca71b12',
+                '1ed1355c85bf2b015b336ca80ee14458c4a524cf'):
         existing=sp.run(ssh(n)+[f'cd {cached} && test -s wheels/{kind}/native-proof.json && test -f ready && sha256sum -c wheels/{kind}/SHA256SUMS'],stdout=sp.DEVNULL)
         if existing.returncode==0:
             print('Verified read-only release',cached,flush=True)

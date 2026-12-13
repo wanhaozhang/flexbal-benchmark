@@ -19,26 +19,8 @@
                     (e['relative_l2'] for r in ranks for es in r.get('fixed_owner_dw', {}).values() for e in es), default=None)
                 # Verify actual device physical placement against the frozen CPU allocation.
                 if m['mode'] != 'native':
-                    copies = np.asarray(ranks[0]['replica_copies'])
-                    allocation = np.zeros((8*ep, ep), dtype=np.int64)
-                    for r in ranks:
-                        require(np.array_equal(copies, r['replica_copies']), 'Ranks disagree on replica map')
-                        counts = r['physical_slot_counts']
-                        allocation[r['rank'] * 8:(r['rank'] + 1) * 8, r['rank']] = counts[:8]
-                        for slot, count in enumerate(counts[8:]):
-                            expert = int(copies[r['rank'], slot])
-                            require(expert >= 0 or count == 0, 'Rows in unassigned replica slot')
-                            if expert >= 0:
-                                allocation[expert, r['rank']] += count
-                    for r in ranks:
-                        require(np.array_equal(r['flexbal_receive_counts'], allocation.sum(0)),
-                                'Receive counts differ from physical slot counts')
-                    with np.load(ROOT / 'meta' / (m['case'] + '.npz')) as expected:
-                        target = expected['allocation_cpu'].reshape(-1,8*ep,ep)[frame].copy()
-                        if m['mode'] == 'fixed':
-                            target[:] = 0
-                            target[np.arange(8*ep), np.arange(8*ep) // 8] = expected['global_counts'].reshape(-1,8*ep)[frame]
-                    require(np.array_equal(allocation, target), 'Device placement differs from CPU model; inspect before attribution')
+                    from quality import validate_placement
+                    validate_placement(ranks, ROOT / 'meta' / (m['case'] + '.npz'), m['mode'], frame)
                     result['device_plan_matches_cpu'] = True
                 return result
             _checks = [None] * world

@@ -36,7 +36,11 @@ def verify(folder):
     for v in vectors:
         a, plan = routes.moon(v, 4096)
         remote = ((a > 0) & cross).reshape(32, 8, 32)
+        home = a[np.arange(256), np.arange(256) // 8].reshape(32, 8)
+        first = np.cumsum((home + 255) // 256, axis=1) <= 6
         stats.append(dict(**routes.load_stats(v, 4096), **plan,
+                          first_small_ranks=int(((home > 0) & (home < 128) & first).any(1).sum()),
+                          large_guest_slots=int(((a >= 8192) & guest).sum()),
                           max_remote_owner=int(remote.sum((1, 2)).max()),
                           max_split_per_expert=int(((a > 0) & guest).sum(1).max())))
     specs = {s['alias']: s for s in SPECS if 'counts' in s}
@@ -61,12 +65,13 @@ def verify(folder):
         assert list(keys[index]) == spec['key'] and weight == spec['weight'], (alias, keys[index])
         assert np.array_equal(vectors[index], spec['counts']), alias
     # Check the two existing development anchors against the full projection.
-    for name in ('dev_p90', 'dev_p50'):
+    for name in ('dev_p50', 'dev_p90'):
         frame, = generate.tags[name]['frames']
         index = keys.index(tuple(frame['key']))
         assert np.array_equal(vectors[index], frame['counts']), name
         assert index not in {i for i, _ in sample.values()}, 'Development record reused in final panel'
-        for metric in ('rank_peak_ratio', 'moved_fraction', 'max_physical_expert_rows'):
+        for metric in ('rank_peak_ratio', 'moved_fraction', 'max_physical_expert_rows',
+                       'first_small_ranks', 'large_guest_slots'):
             value = stats[index][metric]
             percentile = 100 * sum(row[metric] <= value for row in stats) / len(stats)
             print(name, metric, round(value, 6), f'percentile={percentile:.2f}')

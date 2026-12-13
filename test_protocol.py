@@ -11,6 +11,7 @@ from unittest.mock import patch
 import numpy as np
 
 import analyze
+import compare_on
 import generate
 import import_ids
 import plan
@@ -20,17 +21,17 @@ import run
 import verify
 
 
-def fixture(root, name, mode, ms, block, time, order='native,on', wheel='a', cap=78080):
+def fixture(root, name, mode, ms, block, time, order='native,on', wheel='a', cap=78080, alias='p90', version='1'):
     folder = root / name
     folder.mkdir()
-    rec = run.RECORDS['p90']
+    rec = run.RECORDS[alias]
     trial = run.trial_options(block, order if block else None, mode, .02, False, 1)
     trial['started_ns'] = time
-    job = dict(nodes=[1, 2, 5, 6], case='dev_p90', mode=mode, commit='1' * 40,
+    job = dict(nodes=[1, 2, 5, 6], case=rec['case'], mode=mode, commit=version * 40,
                protocol='2' * 64, cap=cap, image='image', route_sha256=rec['route_sha256'],
                meta_sha256=rec['meta_sha256'], frames=1, trial=trial)
-    candidate = dict(source_tree='3' * 40, nodes=job['nodes'], image='image', route_sha256=job['route_sha256'])
-    lock = dict(candidate=candidate, commit=job['commit'], capacity=cap, trial=trial, mode=mode,
+    candidate = dict(source_tree=version * 40, nodes=job['nodes'], image='image', route_sha256=job['route_sha256'])
+    lock = dict(files={'driver': 'd' * 64}, candidate=candidate, commit=job['commit'], capacity=cap, trial=trial, mode=mode,
                 protocol=job['protocol'], meta=rec['meta_path'], route=rec['route_path'],
                 inputs={rec[k + '_path']: rec[k + '_sha256'] for k in ('meta', 'route')})
     with np.load(run.REF / rec['meta_path']) as meta:
@@ -39,7 +40,7 @@ def fixture(root, name, mode, ms, block, time, order='native,on', wheel='a', cap
         if mode != 'on':
             r.pop('fixed_owner_dw')
         times = dict(forward=[ms / 4] * 30, backward=[ms * .75] * 30, complete=[ms] * 30)
-        r.update(event_ms=times, kernel_ms=times, kernel_alignment='native_launch_after_rank_barrier',
+        r.update(plan_digest='c' * 64, event_ms=times, kernel_ms=times, kernel_alignment='native_launch_after_rank_barrier',
                  replay_indices=[0] * 30, kernel_replay_indices=[0] * 30,
                  weight_grad_dtypes=dict.fromkeys(('dw1', 'dw2', 'shared_dw1', 'shared_dw2'), 'torch.bfloat16'),
                  symmetric_window_bytes=1024, output_sha256=dict.fromkeys(quality.OUTPUTS, '0' * 64))
@@ -53,6 +54,8 @@ def fixture(root, name, mode, ms, block, time, order='native,on', wheel='a', cap
     (folder / 'report.json').write_text(raw)
     for filename, obj in [('job', job), ('source_lock', lock), ('summary', run.summarize(raw, job))]:
         (folder / (filename + '.json')).write_text(json.dumps(obj))
+    (folder / 'runtime.json').write_text(json.dumps(dict(commit=job['commit'], tree=candidate['source_tree'],
+                                                        wheel_sha256=wheel * 64)))
     return folder
 
 
@@ -168,8 +171,8 @@ class TestProtocol(unittest.TestCase):
             verify.compare_npz(a, b)
 
     def test_plan(self):
-        primary = 'python -B run.py p90-on --nodes 1256 --capacity 78080'
-        secondary = 'python -B run.py p50-on --nodes 1256 --capacity 78080'
+        primary = 'python -B run.py p50-on --nodes 1256 --capacity 78080'
+        secondary = 'python -B run.py p90-on --nodes 1256 --capacity 78080'
         self.assertEqual(list(plan.commands('trial', 'first', '1256')), [primary])
         self.assertEqual(list(plan.commands('trial', 'check', '1256')), [primary, secondary])
         with self.assertRaises(ValueError):
@@ -179,6 +182,58 @@ class TestProtocol(unittest.TestCase):
                      (None, None, 'on', float('nan'), False, 1)]:
             with self.assertRaises(ValueError):
                 run.trial_options(*args)
+
+    def test_daily_capacity(self):
+        rec = run.RECORDS['p50']
+        self.assertEqual(run.resolve_capacity(rec), 78080)
+        self.assertEqual(run.resolve_capacity(run.RECORDS['p90']), 78080)
+        self.assertEqual(run.resolve_capacity(rec, 57088), 57088)
+        for bad in (0, 56832, 78081):
+            with self.assertRaises(ValueError):
+                run.resolve_capacity(rec, bad)
+        for alias in run.CORE:
+            if alias not in ('p50', 'p90'):
+                other = run.RECORDS[alias]
+                self.assertEqual(run.resolve_capacity(other), int(other['native_capacity']))
+
+    def test_on_comparison(self):
+        a = fixture(self.root, 'base', 'on', 10, None, 1, alias='p50')
+        b = fixture(self.root, 'candidate', 'on', 9, None, 2, alias='p50', version='2', wheel='b')
+        x, y, rows = compare_on.compare(a, b)
+        self.assertNotEqual(x['commit'], y['commit'])
+        self.assertEqual(len(rows), 6)
+        self.assertAlmostEqual(rows[-1]['delta_us'], -1000)
+        self.assertAlmostEqual(rows[-1]['speedup'], 10 / 9)
+        with redirect_stdout(io.StringIO()):
+            compare_on.display(x, y, rows)
+        with self.assertRaises(ValueError):
+            compare_on.compare(a, a)
+        for name, alias, cap in [('capacity', 'p50', 57088), ('case', 'p90', 78080)]:
+            other = fixture(self.root, name, 'on', 8, None, 3, alias=alias, cap=cap)
+            with self.assertRaisesRegex(ValueError, name[:3]):
+                compare_on.compare(a, other)
+
+    def test_on_drift(self):
+        a = fixture(self.root, 'base', 'on', 10, None, 1, alias='p50')
+        b = fixture(self.root, 'candidate', 'on', 9, None, 2, alias='p50')
+        for name, mutate in [
+            ('job', lambda d: d.update(timer=True)),
+            ('job', lambda d: d.update(probe_only=True)),
+            ('source_lock', lambda d: d['files'].update(driver='f' * 64)),
+            ('runtime', lambda d: d.update(wheel_sha256='f' * 64)),
+            ('report', lambda d: d['config'].update(flexbal_planner='greedy')),
+            ('report', lambda d: d['config'].update(flexbal_locality_quota=True)),
+            ('report', lambda d: d['ranks'][4]['output_sha256'].update(dx='f' * 64)),
+            ('report', lambda d: d['ranks'][0].update(plan_digest='f' * 64)),
+            ('report', lambda d: d['ranks'][0].update(physical_slot_counts=[0] * 16))]:
+            path = b / (name + '.json')
+            raw = path.read_bytes()
+            data = json.loads(raw)
+            mutate(data)
+            path.write_text(json.dumps(data))
+            with self.assertRaises((ValueError, AssertionError)):
+                compare_on.compare(a, b)
+            path.write_bytes(raw)
 
     def test_panel_batches(self):
         # Exercise the full schedule even in a fresh checkout without extensions.

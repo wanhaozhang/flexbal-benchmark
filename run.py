@@ -1,4 +1,4 @@
-"""EP32 200B. One foreground run only, e.g. python run.py p90-on."""
+"""EP32 200B. One foreground run only, e.g. python run.py p50-on."""
 from build import HERE,REPO,ROOT,BASE,IMAGE,USER,GROUP,IFACE,lab,git,run,ssh,build
 import argparse,subprocess as sp,concurrent.futures as cf,time,sys,shlex,hashlib,tarfile,io,json,secrets,csv,datetime
 import numpy as np
@@ -27,6 +27,19 @@ CASES={k:v['case'] for k,v in RECORDS.items()}
 if len(set(CASES.values())) != len(CASES):
     raise ValueError('Duplicate case name')
 CORE = [alias for alias in RECORDS if ROOTS[alias] == REF]
+DAILY_CASES = ('dev_p50', 'dev_p90')
+DAILY_CAPACITY = 78080
+
+
+def resolve_capacity(rec, requested=None):
+    minimum = int(rec['native_capacity'])
+    if requested is None:
+        requested = DAILY_CAPACITY if rec['case'] in DAILY_CASES else minimum
+    if requested < minimum or requested % 256:
+        raise ValueError(f'Capacity must be a multiple of 256 and at least {minimum}')
+    return requested
+
+
 def check_inputs(alias):
     ref = ROOTS[alias]
     files = [row.split() for row in (ref/'inputs.sha256').read_text().splitlines()]
@@ -86,9 +99,8 @@ def prepare(a,states,out):
     if 'trial' not in a:
         a['trial'] = dict(block_id=None, order=[], reverse_pair=False, dw_rtol=quality.DEFAULT_DW_RTOL)
     a['trial']['started_ns'] = time.time_ns()
-    a['cap']=int(a.get('capacity') or rec['native_capacity'])
+    a['cap']=resolve_capacity(rec, a.get('capacity'))
     a.update(frames=int(rec['frames']),route_sha256=rec['route_sha256'],meta_sha256=rec['meta_sha256'])
-    assert a['cap']>=int(rec['native_capacity']) and a['cap']%256==0
     driver='experiments/megamoe/tests/w8a8/run_flexbal_training.py'
     driver_bytes=sp.check_output(['git','show',a['commit']+':'+driver],cwd=REPO)
     protocol_files = ('worker.py','launch.sh','gate.txt','driver_adapter.py','run.py','host.py','build.py','quality.py')
@@ -197,6 +209,9 @@ def summarize(report,a):
     c=r['config']
     for key,val in expected_config(a).items():
         if c[key]!=val:raise ValueError((key,c[key],val))
+    # Older reference drivers predate these switches.
+    if c.get('flexbal_planner', 'device') != 'device' or c.get('flexbal_locality_quota', False) is not False:
+        raise ValueError('Expected device planner with proportional quotas')
     ranks=r['ranks']
     assert [x['rank'] for x in ranks]==list(range(ep))
     key=f'ep{ep}_accuracy_before_warmup'
@@ -303,7 +318,7 @@ def trial_options(block_id, order, mode, dw_rtol, reverse_pair, frames, diagnost
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('case',choices=OPTIONS+['status','build','list'])
-    ap.add_argument('--capacity',type=int,help='single common capacity, multiple of 256 and >= native peak bound')
+    ap.add_argument('--capacity',type=int,help='P50/P90 default 78080, other cases default to native bound')
     ap.add_argument('--nodes',default='1256',help='four distinct hosts, preserve rank order')
     ap.add_argument('--probe',action='store_true',help='no devices')
     ap.add_argument('--timer',metavar='RESULT_DIR_NAME',help='capture Timer and compare to a passed EP32 ON run')
@@ -317,7 +332,7 @@ def main():
     if args.case=='list':
         for alias in CASES:
             v=check_inputs(alias)
-            print(alias,v['case'],'frames',v['frames'],'cap',v['native_capacity'])
+            print(alias,v['case'],'frames',v['frames'],'default_cap',resolve_capacity(v),'minimum',v['native_capacity'])
         return
     if not (REPO/'.git').exists():ap.error('Supply a compatible DeepEP checkout at repo/')
     if args.case=='build':
@@ -326,11 +341,11 @@ def main():
     if len(nodes)!=4 or len(set(nodes))!=4 or not set(nodes)<=set([1,2,3,5,6,7,8]):ap.error('need four distinct eligible hosts')
     rec=check_inputs(args.case.split('-')[0])
     try:
+        args.capacity = resolve_capacity(rec, args.capacity)
         trial = trial_options(args.block_id, args.order, args.case.split('-')[1],
                               args.dw_rtol, args.reverse_pair, int(rec['frames']), args.timer or args.probe)
     except ValueError as error:
         ap.error(str(error))
-    if args.capacity is not None and (args.capacity<int(rec['native_capacity']) or args.capacity%256):ap.error('invalid capacity')
     if args.timer and int(rec['frames'])!=1:ap.error('Timer is for static routes only')
     if args.timer:
         if not args.case.endswith('-on') or '/' in args.timer or '\\' in args.timer:ap.error('expected a local EP32 ON reference name')
@@ -338,7 +353,7 @@ def main():
         a0=json.loads((ref/'job.json').read_bytes())
         assert a0['ep']==32 and not a0.get('timer') and a0['mode']=='on' and a0['case']==CASES[args.case.split('-')[0]]
         assert (ref/'summary.json').exists() and (ref/'report.json').exists()
-        assert a0['nodes']==nodes and not a0['probe_only'] and a0['cap']==(args.capacity or int(rec['native_capacity']))
+        assert a0['nodes']==nodes and not a0['probe_only'] and a0['cap']==args.capacity
         assert a0['route_sha256']==rec['route_sha256'] and a0['meta_sha256']==rec['meta_sha256']
         assert a0['trial']['dw_rtol'] == trial['dw_rtol']
         summarize((ref/'report.json').read_bytes(),a0)

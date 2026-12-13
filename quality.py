@@ -50,3 +50,40 @@ def validate_reverse(rank_report, mode, limit):
             fields += ['plan_digest', 'physical_slot_counts', 'replica_copies', 'flexbal_receive_counts']
         if any(check[k] != serial[k] for k in fields):
             raise ValueError(f'Reverse replay differs on rank {rank}, frame {j}')
+
+
+def validate_placement(ranks, meta_path, mode, frame=0):
+    """Reconstruct expert-to-rank rows from device slots, before timing and on replay."""
+    import numpy as np
+
+    if len(ranks) != 32 or [r['rank'] for r in ranks] != list(range(32)):
+        raise ValueError('Expected 32 ordered ranks')
+    copies = np.asarray(ranks[0]['replica_copies'])
+    if copies.ndim != 2 or copies.shape[0] != 32 or not np.issubdtype(copies.dtype, np.integer):
+        raise ValueError('Malformed replica map')
+    allocation = np.zeros((256, 32), dtype=np.int64)
+    for r in ranks:
+        rank = r['rank']
+        if not np.array_equal(copies, r['replica_copies']):
+            raise ValueError('Ranks disagree on replica map')
+        counts = np.asarray(r['physical_slot_counts'])
+        if (counts.ndim != 1 or not 8 <= counts.size <= 8 + copies.shape[1]
+                or not np.issubdtype(counts.dtype, np.integer) or np.any(counts < 0)):
+            raise ValueError(f'Invalid physical counts on rank {rank}')
+        allocation[rank * 8:(rank + 1) * 8, rank] = counts[:8]
+        for slot, count in enumerate(counts[8:]):
+            expert = int(copies[rank, slot])
+            if count:
+                if not 0 <= expert < 256 or expert // 8 == rank or allocation[expert, rank]:
+                    raise ValueError(f'Invalid guest on rank {rank}, slot {slot}')
+                allocation[expert, rank] = count
+    totals = allocation.sum(0)
+    if any(not np.array_equal(r['flexbal_receive_counts'], totals) for r in ranks):
+        raise ValueError('Receive counts differ from physical slots')
+    with np.load(meta_path) as expected:
+        target = expected['allocation_cpu'].reshape(-1, 256, 32)[frame].copy()
+        if mode == 'fixed':
+            target[:] = 0
+            target[np.arange(256), np.arange(256) // 8] = expected['global_counts'].reshape(-1, 256)[frame]
+    if not np.array_equal(allocation, target):
+        raise ValueError('Device placement differs from CPU model')

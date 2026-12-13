@@ -1,13 +1,15 @@
 # FlexBal Benchmark · EP32 200B
 
-**每次改算子先测 `p90-on` 一次。改动有效时再补 `p50-on` 一次，确认常见负载没有回退。** 日常只看这两条固定路由，均用 78,080 接收容量，Timer OFF。
+**每轮只跑一次 `p50-on`。** 固定 EP32、M4096、接收容量 78,080、Timer OFF。先在未改动的算子上留一次基线，再改一个变量，同条件测候选。两次保留各自的结果目录。
 
-| 何时测 | 实际运行命令 | 观察重点 |
-|---|---|---|
-| 每次优化 | `python -B run.py p90-on --nodes 1256 --capacity 78080` | 高偏载下的主核 F+B MFU、反向耗时和完整 Event |
-| 有余量时 | `python -B run.py p50-on --nodes 1256 --capacity 78080` | 中等偏载下同一指标有无回退 |
+~~~powershell
+python -B run.py p50-on --nodes 1256
+python -B compare_on.py results/基线目录名 results/候选目录名
+~~~
 
-`python -B plan.py` 只打印第一条，`python -B plan.py --suite check` 打印两条。已测过本版本的第一条，直接补第二条即可。只比较同场景、同容量的不同版本。单独 ON 作业不能计算开启均衡的净收益。
+第二行在两次作业都通过后运行，替换目录名。它会检查输入、物理分配、环境和输出，列出主核与完整 Event 的 F、B、F+B 时间及 MFU。单次对照只用于筛选改动。判断开启均衡的净收益还需同版本 Fixed → ON。
+
+`python -B plan.py` 只打印一条命令。保留候选前才按需补一条 `p90-on` 作为压力回归，`python -B plan.py --suite check` 可查看两条命令。无需每天跑其他场景。
 
 **[上机指南](START_HERE.md) · [为什么选这两条](PLAN.md) · [最终验收和统计口径](docs/V2.1.md)**
 
@@ -16,8 +18,8 @@
 | 拓扑 | 4 节点 × 8 卡，每卡 M4096，EP32 |
 | 模型 | H3584，FFN1792，E256，Top8，8 个本地路由专家和 1 个同宽共享专家 |
 | 数值 | MXFP8 W8A8，BF16 主权重、梯度和路由权重，SwiGLU |
-| 算子基线 | [DeepEP 9088e83](https://github.com/WanhaoZhang/DeepEP/commit/9088e83ff6f33a789b0c1870ae74255068fab7d5)，相对 6cbf520 只有文档改动 |
-| 负载 | 日常 P90，按需补 P50。最终验收使用冻结的 48 个分层样本 |
+| 算子基线 | [DeepEP 1ed1355](https://github.com/WanhaoZhang/DeepEP/commit/1ed1355c85bf2b015b336ca80ee14458c4a524cf)，device Planner、proportional 配额 |
+| 负载 | 日常 P50，按需补 P90。最终验收使用冻结的 48 个分层样本 |
 | 验证 | 本版已做 CPU 重建、数据审计和脚本回归。尚无本版 NPU 实测 |
 
 ## 从干净克隆开始

@@ -166,7 +166,7 @@ def export(root):
         if block:
             groups[block].append(record)
         else:
-            exclude(folder.name, None, 'diagnostics only, no block ID')
+            exclude(folder.name, None, 'valid standalone run, excluded from cross-mode pairing')
         s = record['summary']
         tables['dw_errors'].extend(record['errors'])
         for boundary in BOUNDARIES:
@@ -196,7 +196,9 @@ def export(root):
                 writer.writerows(rows)
         print(name, len(rows))
     if not tables['comparisons']:
-        print('No complete matched blocks. See exclusions.csv.')
+        if tables['performance']:
+            print('See performance.csv for individual runs. Use compare_on.py BASE CANDIDATE for ON iterations.')
+        print('No complete cross-mode blocks. See exclusions.csv.')
     return tables
 
 
