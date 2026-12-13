@@ -11,6 +11,8 @@ python -B compare_on.py results/基线目录名 results/候选目录名
 
 `python -B plan.py` 只打印一条命令。保留候选前才按需补一条 `p90-on` 作为压力回归，`python -B plan.py --suite check` 可查看两条命令。无需每天跑其他场景。
 
+[P50 外部路由复核与可选 L52 导入](docs/P50-external.md)包含 DODOCO、Core12345 的 CPU 对照和通信热点分析。
+
 **[上机指南](START_HERE.md) · [为什么选这两条](PLAN.md) · [最终验收和统计口径](docs/V2.1.md)**
 
 | 项目 | 规格 |
