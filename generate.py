@@ -26,11 +26,11 @@ def shuffle(a,seed):
 def write(path,rows):
     with path.open('w',newline='',encoding='utf-8-sig') as f:
         w=csv.DictWriter(f,list(rows[0]));w.writeheader();w.writerows(rows)
-def build(root):
+def writer(root):
     assert __debug__
     root.mkdir(parents=True,exist_ok=False)
     for sub in ['meta','routes']:(root/sub).mkdir()
-    cases=[];frames=[];cache={}
+    cases=[];frames=[]
     def add(alias,name,kind,src,keys,arrs,seeds):
         arrs=np.stack(arrs);n=len(keys); assert len(arrs)==n==len(seeds)
         route='routes/'+name+'.npy';meta='meta/'+name+'.npz'
@@ -52,6 +52,14 @@ def build(root):
         np.savez_compressed(root/meta,**{k:np.stack([u[k] for u in arrays]) if n>1 else arrays[0][k] for k in arrays[0]})
         cases.append(dict(alias=alias,case=name,ep=32,num_experts=256,seq=4096,topk=8,frames=n,projection=kind,source=src,native_capacity=cap,route_path=route,meta_path=meta,route_sha256=b.sha(root/route),meta_sha256=b.sha(root/meta)))
         print(alias,name,n,cap,flush=True)
+    def finish():
+        write(root/'manifest.csv',cases);write(root/'frames.csv',frames)
+        (root/'inputs.sha256').write_text(''.join(f'{b.sha(root/f)}  {f}\n' for f in ['manifest.csv','frames.csv']))
+    return add, finish
+
+def build(root):
+    add,finish=writer(root)
+    cache={}
     for case in cases_spec:
         name,alias,kind,src=(case[k] for k in ('name','alias','projection','source'))
         arrs=[];keys=[];seeds=[]
@@ -69,8 +77,7 @@ def build(root):
             arrs.append(ids);keys.append(key);seeds.append(seed)
         if alias in ('p50','p90'):cache[alias]=arrs[0]
         add(alias,name,kind,src,keys,arrs,seeds)
-    write(root/'manifest.csv',cases);write(root/'frames.csv',frames)
-    (root/'inputs.sha256').write_text(''.join(f'{b.sha(root/f)}  {f}\n' for f in ['manifest.csv','frames.csv']))
+    finish()
 if __name__=='__main__':
     ap=argparse.ArgumentParser();ap.add_argument('--out',type=Path,default=P/'reference')
     build(ap.parse_args().out)

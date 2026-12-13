@@ -10,14 +10,10 @@
                 ep=len(ranks)
                 require(ep==32 and [r["rank"] for r in ranks] == list(range(ep)), "rank order")
                 require(all(r["udma_stages"]==31 and (r.get("fixed_owner_dw") or not args.flexbal or r.get("identity_execution")) for r in ranks), "UDMA or dW")
+                from quality import validate_numeric
                 for r in ranks:
-                    checks = r.get('bitwise_equal', {})
-                    require(bool(checks) and all(v is True for v in checks.values()),
-                            f"Rank {r['rank']}: no numerical checks or failed checks")
-                    require({'y', 'dx', 'dtopk_weights', 'dw1', 'dw2', 'shared_dw1', 'shared_dw2', 'counts'} <= checks.keys(),
-                            'Incomplete routed/shared numerical checks')
-                    for experts in r.get('fixed_owner_dw', {}).values():
-                        require(all(e['nonfinite'] == 0 and np.isfinite(e['relative_l2']) for e in experts), 'Nonfinite unsplit-reference dW comparison')
+                    validate_numeric(r, r['rank'], m['mode'], _trial['dw_rtol'],
+                                     historical=_trial.get('historical', False))
                 result['numerical_pass'] = True
                 result['unsplit_dw_max_relative_l2'] = max(
                     (e['relative_l2'] for r in ranks for es in r.get('fixed_owner_dw', {}).values() for e in es), default=None)
@@ -49,6 +45,11 @@
             dist.all_gather_object(_checks, report, group=report_group)
             if rank == 0:
                 (args.output / "checks.json").write_text(json.dumps(_checks, default=str))
+            if _trial['reverse_pair']:
+                from quality import validate_reverse
+                for _rank in _checks:
+                    validate_reverse(_rank, 'native' if not args.flexbal else
+                                     'fixed' if args.flexbal_fixed_owner else 'on', _trial['dw_rtol'])
             _checked = []
             for _frame in range(len(route_batches)):
                 _data = [dict(r.get("microbatch_checks",[r])[_frame], rank=r["rank"], udma_stages=r["udma_stages"]) for r in _checks]

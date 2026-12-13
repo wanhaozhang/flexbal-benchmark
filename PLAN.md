@@ -1,5 +1,7 @@
 # EP32 200B W8A8 负载实验设计
 
+本文主要说明原 22 场景和投影方法。新增的采样、控制场景、精度和统计协议见 [V2.1 实验说明](docs/V2.1.md)。
+
 ## 想回答的三个问题
 
 1. 整个算子接入后能省多少时间？同一份输入比较 Native 与 ON 的完整 Event。
@@ -15,7 +17,7 @@
 | 区分专家热点 | p90、peak90、hot90 | fixed、on | 按卡总量固定与近似匹配两类对照 |
 | 区分通信压力 | p90、random90、cluster90 | fixed、on | 保留 Top8 行集合、全局直方图和分配目标 |
 | 再验证 | h50、h90、p99 | native、fixed、on | 保留样本和长尾，防止只优化一条 P90 |
-| 动态路由 | early、late、shift | native、fixed、on | 5 帧轮换的逐帧耗时、累计工作量收益 |
+| 动态路由 | early、late、shift | native、fixed、on | 5 帧轮换的逐帧耗时、累计工作量收益。可另开 --reverse-pair 做双前向存活验收 |
 
 先用少量单作业判断方向。重要结论建议至少做 3 次独立启动，在同一拓扑轮换三模式先后顺序，保留失败记录。不要用不同版本、不同容量或不同来源构造代替同组对照。程序每次只运行一个前台作业。
 
@@ -35,6 +37,6 @@
 
 每个场景独立做 5 次预热和 30 次采样，Event 和 profiler 分开。先取同一轮同一卡完整 F+B，再取 32 卡最大，最后求 P50/P95。两段各自的 P50 不可直接相加；Event 和 profiler 也不逐轮相减。MFU 按 864 TFLOP/s/卡、含共享专家有效算量，理想 F/B/合计为 1.644167168、3.288334336、4.932501504 ms。主核合计达到 80% 需不超过 6.16562688 ms。完整 Event 包括前反向调用范围内的规划与算子执行，排除路由生成、预备权重量化和整网其他工作。
 
-performance.csv 的 mfu_pct 使用 P50，aggregate_mfu_pct 使用每轮最慢卡时间的均值。动态场景优先看 aggregate_speedup 和 per_frame_ms。comparisons.csv 中 speedup 为基线 P50 除以候选 P50，delta_latency_pct 为候选相对基线的耗时变化，负数表示变快。多次启动分别对各模式取中位数并列出作业名。不要把 22 个场景的加速比直接平均。
+performance.csv 的 mfu_pct 使用 P50，aggregate_mfu_pct 使用每轮最慢卡时间的均值。动态场景优先看 aggregate_speedup 和 per_frame_ms。comparisons.csv 中 speedup 为基线 P50 除以候选 P50，delta_latency_pct 为候选相对基线的耗时变化，负数表示变快。多次启动先在每个完整 block 内计算比值或耗时变化，再取各组中位数。blocks.csv 逐对列出作业名，exclusions.csv 记录不参与比较的原因。不要把 22 个场景的加速比直接平均。
 
-精度核对 y、counts、dx、dtopk_weights、dw1、dw2、shared_dw1、shared_dw2。每条路径与自己的物理分配参考逐位对齐，ON 还检查每帧副本分配和接收计数。dw_errors.csv 记录拆分与未拆分梯度差异并拦截非有限值，不预设模型侧相对误差容忍度。cross_mode_hashes.csv 逐帧统计不同模式的输出哈希差异，按同组启动顺序配对；归并舍入和物理布局可能改变结果。没有完成多步整网收敛验证。
+精度核对 y、counts、dx、dtopk_weights、dw1、dw2、shared_dw1、shared_dw2。每条路径与自己的物理分配参考逐位对齐，ON 还检查每帧副本分配和接收计数。dw_errors.csv 记录拆分与未拆分梯度差异。预热前拦截非有限值和未拆分 dW 相对 L2 超过暂行预算的样本，默认上限 0.02，不能据此判断整网收敛。cross_mode_hashes.csv 逐帧统计不同模式的输出哈希差异，仅使用预声明并完整运行的同一 block；归并舍入和物理布局可能改变结果。没有完成多步整网收敛验证。

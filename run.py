@@ -3,19 +3,53 @@ from build import HERE,REPO,ROOT,BASE,IMAGE,USER,GROUP,IFACE,lab,git,run,ssh,bui
 import argparse,subprocess as sp,concurrent.futures as cf,time,sys,shlex,hashlib,tarfile,io,json,secrets,csv,datetime
 import numpy as np
 import host
+import re
+import quality
 
 if not __debug__: raise RuntimeError('Run with assertions enabled')
 REF=HERE/'reference'
 if not (REF/'manifest.csv').is_file():raise SystemExit('Generate inputs locally with python -B generate.py')
-RECORDS={r['alias']:r for r in csv.DictReader((REF/'manifest.csv').open(encoding='utf-8-sig'))}
+RECORDS, ROOTS = {}, {}
+for folder in (REF, HERE/'extensions', HERE/'traces'):
+    if not (folder/'manifest.csv').is_file():
+        continue
+    with (folder/'manifest.csv').open(encoding='utf-8-sig') as stream:
+        for entry in csv.DictReader(stream):
+            alias, name = entry['alias'], entry['case']
+            if (alias in RECORDS or not re.fullmatch('[a-z0-9_]+', alias)
+                    or not re.fullmatch('[a-zA-Z0-9_]+', name)
+                    or entry['route_path'] != f'routes/{name}.npy'
+                    or entry['meta_path'] != f'meta/{name}.npz'):
+                raise ValueError('Invalid or repeated case ' + alias)
+            RECORDS[alias] = entry
+            ROOTS[alias] = folder
 CASES={k:v['case'] for k,v in RECORDS.items()}
+if len(set(CASES.values())) != len(CASES):
+    raise ValueError('Duplicate case name')
+CORE = [alias for alias in RECORDS if ROOTS[alias] == REF]
 def check_inputs(alias):
-    for row in (REF/'inputs.sha256').read_text().splitlines():
-        h,f=row.split()
-        if digest((REF/f).read_bytes())!=h: raise ValueError(f+' changed')
+    ref = ROOTS[alias]
+    files = [row.split() for row in (ref/'inputs.sha256').read_text().splitlines()]
+    required = {'frames.csv', 'manifest.csv'}
+    if ref == HERE/'traces':
+        required.add('mapping.csv')
+    if len(files) != len(required) or {f for h, f in files} != required:
+        raise ValueError('Unexpected input checksum index')
+    for h, f in files:
+        if digest((ref/f).read_bytes())!=h: raise ValueError(f+' changed')
     rec=RECORDS[alias]
+    if ref == REF:
+        from generate import tags
+        expected = tags[rec['case']]['sha']
+    elif ref == HERE/'extensions':
+        from extras import SPECS
+        expected = next(s['sha'] for s in SPECS if s['alias']==alias)
+    else:
+        expected = rec['route_sha256']
+    if expected != rec['route_sha256']:
+        raise ValueError('Route differs from frozen recipe')
     for what in ['route','meta']:
-        if digest((REF/rec[what+'_path']).read_bytes())!=rec[what+'_sha256']:raise ValueError(what+' changed')
+        if digest((ref/rec[what+'_path']).read_bytes())!=rec[what+'_sha256']:raise ValueError(what+' changed')
     return rec
 MODES=('native','fixed','on')
 OPTIONS=[c+'-'+m for c in CASES for m in MODES]
@@ -47,14 +81,18 @@ def digest(b):return hashlib.sha256(b).hexdigest()
 def prepare(a,states,out):
     ep=len(a['nodes'])*8
     assert ep==32
-    ref=REF
-    rec=next(r for r in csv.DictReader((ref/'manifest.csv').open(encoding='utf-8-sig')) if r['case']==a['case'])
+    alias = next(k for k, name in CASES.items() if name == a['case'])
+    ref, rec = ROOTS[alias], check_inputs(alias)
+    if 'trial' not in a:
+        a['trial'] = dict(block_id=None, order=[], reverse_pair=False, dw_rtol=quality.DEFAULT_DW_RTOL)
+    a['trial']['started_ns'] = time.time_ns()
     a['cap']=int(a.get('capacity') or rec['native_capacity'])
     a.update(frames=int(rec['frames']),route_sha256=rec['route_sha256'],meta_sha256=rec['meta_sha256'])
     assert a['cap']>=int(rec['native_capacity']) and a['cap']%256==0
     driver='experiments/megamoe/tests/w8a8/run_flexbal_training.py'
     driver_bytes=sp.check_output(['git','show',a['commit']+':'+driver],cwd=REPO)
-    files={p:(HERE/p).read_bytes() for p in ('worker.py','launch.sh','gate.txt','driver_adapter.py','run.py','host.py','build.py')}
+    protocol_files = ('worker.py','launch.sh','gate.txt','driver_adapter.py','run.py','host.py','build.py','quality.py')
+    files = {p: (HERE/p).read_bytes() for p in protocol_files}
     files['launch.sh']=files['launch.sh'].replace(b'__DATA_IFACE__',IFACE.encode())
     if a.get('timer'):
         files['timer.enabled']=b'1\n'
@@ -69,8 +107,12 @@ def prepare(a,states,out):
         s=states[n]
         files['group'+str(n)]=f"root:x:0:\nHwHiAiUser:x:1000:{USER}\n{USER}:x:{s['gid']}:\nshare:x:{GROUP}:{USER}\n".encode()
         files['passwd'+str(n)]=f"root:x:0:0:root:/root:/bin/bash\n{USER}:x:{s['uid']}:{s['gid']}:runner:/tmp:/bin/bash\n".encode()
-    a['protocol']=digest(b''.join(files[p] for p in ('worker.py','launch.sh','gate.txt','driver_adapter.py','run.py','host.py','build.py')))
-    lock=dict(commit=a['commit'],files={driver:digest(driver_bytes)},route=route,meta=meta,capacity=a['cap'],
+    a['protocol']=digest(b''.join(files[p] for p in protocol_files))
+    if a.get('timer'):
+        ref_job = json.loads((HERE/'results'/a['reference']/'job.json').read_bytes())
+        if ref_job['protocol'] != a['protocol']:
+            raise ValueError('Timer requires matching performance protocol')
+    lock=dict(commit=a['commit'],trial=a['trial'],protocol=a['protocol'],mode=a['mode'],files={driver:digest(driver_bytes)},route=route,meta=meta,capacity=a['cap'],
               candidate=dict(source_tree=git('rev-parse',a['commit']+'^{tree}'),nodes=a['nodes'],route_sha256=rec['route_sha256'],image=IMAGE),
               inputs={route:rec['route_sha256'],**{p:digest(v) for p,v in files.items()}})
     files['source_lock.json']=json.dumps(lock,indent=2).encode()
@@ -131,15 +173,8 @@ def supervise(a,out):
                 sp.run(remote(n,dict(a,task='stop')),timeout=32,check=True)
             return status(n)
         if jobs:(out/'released.json').write_text(json.dumps(parallel(list(jobs),close)))
-def summarize(report,a):
-    r=json.loads(report)
-    ep=len(a['nodes'])*8
-    if not r['passed'] or r['ep']!=ep or r['source_provenance']['commit']!=a['commit']:raise ValueError('invalid provenance or precision')
-    if 'route_sha256' in a:
-        for tag in ('nodes','image','route_sha256'):
-            assert r['source_provenance'][tag]==a[tag]
-    c=r['config']
-    for key,val in dict(seq=4096,hidden=3584,ffn=1792,expert_per_rank=8,topk=8,timer=False,warmup=5,loops=30,
+def expected_config(a):
+    return dict(seq=4096,hidden=3584,ffn=1792,expert_per_rank=8,topk=8,timer=False,warmup=5,loops=30,
                         weight_grad_dtype='bf16',routed_master_dtype='bf16',shared_expert='fused',weight_quant='2d',
                         topk_weight_dtype='bf16',flexbal=a['mode']!='native',flexbal_fixed_owner=a['mode']=='fixed',
                         max_recv_tokens=a['cap'],shared_backward='fused',save_gmm1_output='mxfp8',save_dispatched_x=False,
@@ -149,7 +184,18 @@ def summarize(report,a):
                         flexbal_cost_ns=None,weight_grad_out=True,dispatch_bf16=False,save_shared_gate_up=True,
                         forward_dispatch='udma',forward_combine='udma',backward_redispatch='udma',backward_dispatch='udma',backward_combine='udma',
                         data_profile='random',microbatches=0,framework_rebuild=False,
-                        routes='/runbench/routes/'+a['case']+'.npy').items():
+                        routes='/runbench/routes/'+a['case']+'.npy')
+
+
+def summarize(report,a):
+    r=json.loads(report)
+    ep=len(a['nodes'])*8
+    if ep != 32 or not r['passed'] or r['ep']!=ep or r['source_provenance']['commit']!=a['commit']:raise ValueError('invalid provenance or precision')
+    if 'route_sha256' in a:
+        for tag in ('nodes','image','route_sha256'):
+            assert r['source_provenance'][tag]==a[tag]
+    c=r['config']
+    for key,val in expected_config(a).items():
         if c[key]!=val:raise ValueError((key,c[key],val))
     ranks=r['ranks']
     assert [x['rank'] for x in ranks]==list(range(ep))
@@ -165,6 +211,23 @@ def summarize(report,a):
                    and x['kernel_replay_indices']==x['replay_indices'] for x in ranks)
     result.update(frames=nf,checks=ep*8*nf,capacity=a['cap'],route_sha256=a.get('route_sha256'),protocol=a.get('protocol'),
                   max_unsplit_dw_relative_l2=ranks[0][key].get('unsplit_dw_max_relative_l2'))
+    if 'trial' in a:
+        trial = a['trial']
+        assert r['trial'] == trial and r['protocol'] == a['protocol']
+        assert c['fuse_shared_and_redispatch'] is True
+        errors = []
+        for rank in ranks:
+            checks = rank.get('microbatch_checks', [rank])
+            assert len(checks) == nf
+            for frame in checks:
+                errors.extend(quality.validate_numeric(frame, rank['rank'], a['mode'], trial['dw_rtol']))
+            if trial['reverse_pair']:
+                assert nf == 5
+                quality.validate_reverse(rank, a['mode'], trial['dw_rtol'])
+        assert max(errors, default=None) == result['max_unsplit_dw_relative_l2']
+        result.update(dw_rtol=trial['dw_rtol'], unsplit_dw_count=len(errors),
+                      dw_p99_relative_l2=float(np.percentile(errors, 99)) if errors else None,
+                      reverse_pair_checked=trial['reverse_pair'], block_id=trial['block_id'])
     if 'protocol' in a:
         assert len(r['wheel_sha256'])==64
         result['wheel_sha256']=r['wheel_sha256']
@@ -212,6 +275,7 @@ def validate_timer(out,a):
     c=r['config']
     assert r['passed'] and r['ep']==32 and c['timer'] and c['kernel_benchmark']=='device'
     assert r['source_provenance']==ref['source_provenance']
+    assert r['trial'] == a['trial'] and r['protocol'] == ref['protocol'] == a['protocol']
     for k,v in ref['config'].items():
         if k not in ('timer','kernel_benchmark','warmup','loops'):assert c[k]==v,(k,c[k],v)
     for i,(x,y) in enumerate(zip(ref['ranks'],r['ranks'],strict=True)):
@@ -222,6 +286,20 @@ def validate_timer(out,a):
     folder=a['folder']+'/out'
     run(1,f'cd {folder} && set -e; for n in $(seq 0 31); do test -s rank_${{n}}_profiler.json; for p in forward backward; do test -s timer/rank_${{n}}_${{p}}_time.bin; done;done')
     return dict(timer=True,reference=a['reference'],ranks=32,checks=256,exact=True,commit=a['commit'])
+def trial_options(block_id, order, mode, dw_rtol, reverse_pair, frames, diagnostic=False):
+    modes = order.split(',') if order else []
+    if block_id is not None or order is not None:
+        if (diagnostic or not block_id or not re.fullmatch('[A-Za-z0-9_.-]{1,80}', block_id)
+                or len(modes) not in (2, 3) or len(set(modes)) != len(modes)
+                or not set(modes) <= set(MODES) or mode not in modes):
+            raise ValueError('Supply --block-id and --order with two or three distinct modes, Timer OFF')
+    if reverse_pair and (frames != 5 or diagnostic):
+        raise ValueError('--reverse-pair requires a five-frame performance job')
+    if not 0 < dw_rtol <= 1:
+        raise ValueError('--dw-rtol must be in (0, 1]')
+    return dict(block_id=block_id, order=modes, dw_rtol=dw_rtol, reverse_pair=reverse_pair)
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('case',choices=OPTIONS+['status','build','list'])
@@ -229,6 +307,10 @@ def main():
     ap.add_argument('--nodes',default='1256',help='four distinct hosts, preserve rank order')
     ap.add_argument('--probe',action='store_true',help='no devices')
     ap.add_argument('--timer',metavar='RESULT_DIR_NAME',help='capture Timer and compare to a passed EP32 ON run')
+    ap.add_argument('--block-id', help='Unique ID shared by a complete set of jobs')
+    ap.add_argument('--order', help='Predeclared mode order, e.g. native,fixed,on')
+    ap.add_argument('--dw-rtol', type=float, default=quality.DEFAULT_DW_RTOL)
+    ap.add_argument('--reverse-pair', action='store_true', help='Also validate F1 F2 B2 B1 before warmup')
     args=ap.parse_args()
     if args.case=='status':
         parallel([1,2,3,5,6,7,8],status);return
@@ -243,6 +325,11 @@ def main():
     nodes=list(map(int,args.nodes))
     if len(nodes)!=4 or len(set(nodes))!=4 or not set(nodes)<=set([1,2,3,5,6,7,8]):ap.error('need four distinct eligible hosts')
     rec=check_inputs(args.case.split('-')[0])
+    try:
+        trial = trial_options(args.block_id, args.order, args.case.split('-')[1],
+                              args.dw_rtol, args.reverse_pair, int(rec['frames']), args.timer or args.probe)
+    except ValueError as error:
+        ap.error(str(error))
     if args.capacity is not None and (args.capacity<int(rec['native_capacity']) or args.capacity%256):ap.error('invalid capacity')
     if args.timer and int(rec['frames'])!=1:ap.error('Timer is for static routes only')
     if args.timer:
@@ -253,6 +340,7 @@ def main():
         assert (ref/'summary.json').exists() and (ref/'report.json').exists()
         assert a0['nodes']==nodes and not a0['probe_only'] and a0['cap']==(args.capacity or int(rec['native_capacity']))
         assert a0['route_sha256']==rec['route_sha256'] and a0['meta_sha256']==rec['meta_sha256']
+        assert a0['trial']['dw_rtol'] == trial['dw_rtol']
         summarize((ref/'report.json').read_bytes(),a0)
     dst=build(kind='timer' if args.timer else 'perf')
     if args.timer:assert dst.endswith('/'+a0['commit']+'-timer')
@@ -264,7 +352,7 @@ def main():
     token=secrets.token_hex(10)
     name=datetime.datetime.now().strftime('%Y%m%d-%H%M%S')+f'-ep{len(nodes)*8}-'+args.case+('-timer-' if args.timer else '-')+token
     out=HERE/'results'/name;out.mkdir(parents=True)
-    a=dict(nodes=nodes,capacity=args.capacity,case=CASES[case],mode=mode,probe_only=args.probe,token=token,port=22000+secrets.randbelow(10000),
+    a=dict(trial=trial,nodes=nodes,capacity=args.capacity,case=CASES[case],mode=mode,probe_only=args.probe,token=token,port=22000+secrets.randbelow(10000),
            commit=dst.split('/')[-1].split('-')[0],release=dst,folder=ROOT+'/jobs/'+name,image=IMAGE)
     if args.timer:a.update(timer=True,reference=args.timer)
     print('Output',out,a['folder'],flush=True)

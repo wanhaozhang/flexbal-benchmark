@@ -4,6 +4,7 @@ import csv, json, tempfile, textwrap, io, tarfile, copy, sys, argparse
 from types import SimpleNamespace
 from unittest.mock import patch
 import numpy as np
+import quality, zipfile, topology, extras
 import build,driver_adapter as ad,run,routes as b,generate,analyze
 P=run.HERE
 assert __debug__
@@ -11,9 +12,9 @@ def rejects(f):
     try:f()
     except (ValueError,RuntimeError,AssertionError):return
     raise AssertionError('negative test accepted')
-def gate_for(rec,mode):
+def gate_for(rec,mode,historical=False):
     t=(P/'gate.txt').read_text()
-    env={'args':SimpleNamespace(routes=run.REF/rec['route_path'],flexbal=mode!='native',flexbal_fixed_owner=mode=='fixed')}
+    env={'_trial':dict(dw_rtol=quality.DEFAULT_DW_RTOL,historical=historical),'args':SimpleNamespace(routes=run.ROOTS[rec['alias']]/rec['route_path'],flexbal=mode!='native',flexbal_fixed_owner=mode=='fixed')}
     exec(textwrap.dedent(t[t.index('            def _short_validate'):t.index('            _checks =')]),env)
     return env['_short_validate']
 def fake(v,alloc,mode):
@@ -27,13 +28,14 @@ def fake(v,alloc,mode):
         counts=list(alloc[j*8:j*8+8,j])+list(alloc[other,j])+[0]*(8-len(other))
         records.append(dict(rank=j,physical_slot_counts=counts,flexbal_receive_counts=alloc.sum(0),udma_stages=31,
           replica_copies=copies,identity_execution=len(other)==0,bitwise_equal=dict.fromkeys('y counts dx dtopk_weights dw1 dw2 shared_dw1 shared_dw2'.split(),True),
-          fixed_owner_dw={'dw1':[dict(relative_l2=0,nonfinite=0)]}))
+          outputs_finite=True, fixed_owner_dw={name:[dict(expert=e,relative_l2=0,nonfinite=0,max_abs=0)
+          for e in range(8*j,8*j+8)] for name in ('dw1','dw2')}))
     return records
 def ordered(a):return np.sort(a.reshape(-1,8).copy().view('V32').ravel())
 def dataset():
     rows=list(csv.DictReader((run.REF/'frames.csv').open(encoding='utf-8-sig')))
-    assert len(rows)==34 and len(run.CASES)==22
-    for alias in run.CASES:
+    assert len(rows)==34 and len(run.CORE)==22
+    for alias in run.CORE:
         rec=run.check_inputs(alias);n=int(rec['frames'])
         ids=np.load(run.REF/rec['route_path']); assert ids.shape==((32,4096,8) if n==1 else (5,32,4096,8))
         if alias.startswith(('random','cluster')):
@@ -69,9 +71,11 @@ def dataset():
                         rejects(lambda:gate(ranks,i))
     return dict(cases=22,frames=34,mode_frame_checks=102,negative_gate_checks=170)
 def packing():
-    for alias in ('p90','cluster90','shift'):
+    aliases = ['p90','cluster90','shift'] + (['rotate90'] if 'rotate90' in run.CASES else [])
+    for alias in aliases:
         with tempfile.TemporaryDirectory(dir=P) as folder,patch.object(run,'run') as upload:
             d=Path(folder);a=dict(case=run.CASES[alias],nodes=[1,2,5,6],mode='on',commit=build.git('rev-parse','HEAD'),folder='/dummy',probe_only=True)
+            a['trial'] = run.trial_options(None, None, 'on', .02, alias == 'shift', int(run.RECORDS[alias]['frames']))
             run.prepare(a,{i:dict(uid=1,gid=1) for i in a['nodes']},d)
             with tarfile.open(fileobj=io.BytesIO(upload.call_args.kwargs['input']),mode='r:gz') as tar:
                 for member in tar:
@@ -84,18 +88,103 @@ def packing():
                 assert s.index('EP{world}_ACCURACY_PASS_BEFORE_WARMUP') < s.index('            for _ in range(args.warmup):')
                 assert 'y, _ = forward(microbatch=frame)' in s and 'forward(with_counts, microbatch=next_frame())' in s
                 assert 'output["wheel_sha256"]' in s
+                assert ('report["reverse_pair"]' in s) == (alias == 'shift')
+                if alias == 'shift':
+                    exercise_reverse(s)
                 seq=textwrap.dedent(s[s.index('        replay_log = []'):s.index('        def step(with_counts=False):')])
                 env=dict(args=SimpleNamespace(warmup=5),local_routes=range(a['frames']))
                 exec(seq,env)
                 for _ in range(2):
                     assert [env['next_frame']() for j in range(35)][5:]==[j%a['frames'] for j in range(30)]
                     env['replay_log'].clear()
-    return dict(pack_and_compile=3,driver_cycle_tests=6)
+    return dict(pack_and_compile=len(aliases),driver_cycle_tests=len(aliases)*2,reverse_schedule=True)
+
+
+def exercise_reverse(source):
+    start = source.index('            pending, reverse_checks, order =')
+    snippet = textwrap.dedent(source[start:source.index('            inputs, x, p, dy, leaves = original', start)])
+    calls = []
+    op = SimpleNamespace()
+    def forward(with_counts, microbatch):
+        calls.append(('F', microbatch))
+        op.last_plan = microbatch
+        return microbatch, microbatch
+    def backward(y, leaves, dy):
+        calls.append(('B', y))
+        return (y,)
+    def check(actual, placement, target):
+        assert placement == actual['y'] == actual['dx'] == actual['counts'] == env['inputs']['ids']
+        target['frame'] = placement
+    env = dict(original=({},), route_batches=[SimpleNamespace(flatten=lambda *args,i=i:i) for i in range(2)],
+               args=SimpleNamespace(flexbal=True), op=op, forward=forward, report={}, names=('y','dx'),
+               check_microbatch=check, get_gradients=backward, dy=None, leaves=None)
+    exec(snippet, env)
+    assert calls == [('F',0),('F',1),('B',1),('B',0)]
+    assert env['report']['reverse_pair'] == dict(order=quality.REVERSE_ORDER, checks=[{'frame':0},{'frame':1}])
+
+
+def compare_npz(left, right):
+    with zipfile.ZipFile(left) as a, zipfile.ZipFile(right) as bfile:
+        names = a.namelist()
+        assert len(set(names)) == len(names) == len(bfile.namelist()) and set(names) == set(bfile.namelist())
+        for name in names:
+            assert a.read(name) == bfile.read(name), (left, name)
+
+
+def manifest(root):
+    expected = {'manifest.csv','frames.csv'}
+    checks = [row.split() for row in (root/'inputs.sha256').read_text().splitlines()]
+    assert len(checks) == 2 and {f for h,f in checks} == expected
+    assert all(b.sha(root/f) == h for h,f in checks)
+    with (root/'manifest.csv').open(encoding='utf-8-sig') as f:
+        rows = list(csv.DictReader(f))
+    for row in rows:
+        assert b.sha(root/row['route_path']) == row['route_sha256']
+        assert b.sha(root/row['meta_path']) == row.pop('meta_sha256')
+    return rows
+
+
+def compare_rebuild(frozen, rebuilt):
+    def files(root):
+        return {p.relative_to(root) for p in root.rglob('*') if p.is_file()}
+    assert files(frozen) == files(rebuilt)
+    assert manifest(frozen) == manifest(rebuilt)
+    for f in files(frozen):
+        if f.suffix == '.npz':
+            compare_npz(frozen/f, rebuilt/f)
+        elif f.name not in ('inputs.sha256','manifest.csv'):
+            assert b.sha(frozen/f) == b.sha(rebuilt/f), f
+
+
+def extension_checks():
+    rows = topology.audit()
+    by_alias = {r['alias']: r for r in rows}
+    if 'local90' not in by_alias:
+        return dict(audited_frames=len(rows))
+    recipes = [r for r in extras.SPECS if r['weight']]
+    assert len(recipes) == 48 and sum(r['weight'] for r in recipes) == 15200
+    assert all(r['alias'] in by_alias for r in recipes)
+    assert (by_alias['local90']['on_max_directed_node_pair'], by_alias['rotate90']['on_max_directed_node_pair']) == (59152,108325)
+    assert by_alias['maxout']['max_owner_cross_replicas'] == 8
+    assert by_alias['edge0']['replicas'] == 0 and by_alias['edge1']['replicas'] == 22
+    def ids(alias):
+        return np.load(run.ROOTS[alias]/run.RECORDS[alias]['route_path'])
+    assert (ids('edge0') != ids('edge1')).sum() == 1
+    assert np.array_equal(np.roll(ids('local90'), 8, axis=0), ids('rotate90'))
+    for alias, ref in [('co90','p90'), ('order90','p90'), ('clshuffle','cluster90')]:
+        assert np.array_equal(b.count_routes(ids(alias),4096),b.count_routes(ids(ref),4096))
+    with (P/'docs/topology.csv').open(encoding='utf-8-sig') as file:
+        expected = {(r['alias'], r['frame']): r for r in csv.DictReader(file)}
+    for row in rows:
+        if row['alias'] in run.CORE or run.ROOTS[row['alias']] == P/'extensions':
+            assert {k:str(v) for k,v in row.items()} == expected[row['alias'],str(row['frame'])], row['alias']
+    return dict(audited_frames=len(rows), sample_weight=15200)
+
 def archived(folder):
     p=Path(folder)
     a=json.loads((p/'job.json').read_bytes());assert a['case']=='dev_p90' and a['mode']=='on'
     raw=(p/'report.json').read_bytes();archive=json.loads(raw)
-    gate=gate_for(run.RECORDS['p90'],'on');assert gate(archive['ranks'])['device_plan_matches_cpu']
+    gate=gate_for(run.RECORDS['p90'],'on',historical=True);assert gate(archive['ranks'])['device_plan_matches_cpu']
     summary=run.summarize(raw,a)
     previous=json.loads((p/'summary.json').read_bytes())
     for boundary in ['event_ms','kernel_ms']:
@@ -115,9 +204,12 @@ def archived(folder):
     return dict(archive_check_only=p.name,metrics_reproduced=18)
 if __name__=='__main__':
     ap=argparse.ArgumentParser();ap.add_argument('--archive',type=Path);ap.add_argument('--rebuild',action='store_true')
+    ap.add_argument('--v1', type=Path, help='Optional V1 root to regenerate external cases')
+    ap.add_argument('--archive-inputs', type=Path, help='Optional local 78-input ZIP for external cases')
     args=ap.parse_args()
     for f in P.glob('*.py'):compile(f.read_bytes(),str(f),'exec')
-    result=dict(cpu_only=True,manifest=b.sha(run.REF/'manifest.csv'),**dataset())
+    result=dict(cpu_only=True,manifest=b.sha(run.REF/'manifest.csv'),**dataset(),**extension_checks())
+    result['total_cases'] = len(run.CASES)
     if (run.REPO/'.git').exists():
         result.update(operator=build.git('rev-parse','HEAD'),**packing())
     else: result['operator_adapter']='skipped: supply DeepEP checkout in repo/'
@@ -125,7 +217,20 @@ if __name__=='__main__':
     if args.rebuild:
         with tempfile.TemporaryDirectory(dir=P) as d:
             root=Path(d)/'check';generate.build(root)
-            for f in run.REF.rglob('*'):
-                if f.is_file():assert b.sha(f)==b.sha(root/f.relative_to(run.REF)),f
-        result['all_inputs_regenerated']=True
+            compare_rebuild(run.REF, root)
+            if 'local90' in run.CASES:
+                if 'd0src' in run.CASES and not (args.v1 or args.archive_inputs):
+                    # Source only the six external originals from this installation.
+                    v1 = Path(d)/'v1'
+                    (v1/'routes').mkdir(parents=True)
+                    for spec in extras.SPECS:
+                        if spec['source']=='src':
+                            rec = run.RECORDS[spec['alias']]
+                            (v1/'routes'/(spec['projection']+'.npy')).write_bytes((P/'extensions'/rec['route_path']).read_bytes())
+                    args.v1 = v1
+                extensions = Path(d)/'extra'
+                extras.build(extensions, args.v1, args.archive_inputs, root)
+                compare_rebuild(P/'extensions', extensions)
+                result['external_replays'] = 12 if 'd0src' in run.CASES else 0
+        result['frozen_inputs_rebuilt']=True
     print(json.dumps(result,indent=2))

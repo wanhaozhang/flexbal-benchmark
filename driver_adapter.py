@@ -32,7 +32,13 @@ def adapted_source(repo):
         )
 '''
     specs = '            check["output_sha256"] = {name: digest(value) for name, value in values.items()}\n'
-    specs += '''            check["output_tensor_specs"] = {
+    specs += '''            def finite_output(value):
+                if not value.is_floating_point():
+                    return True
+                return all(torch.isfinite(chunk.cpu().float()).all().item()
+                           for chunk in value.detach().reshape(-1).split(1 << 20))
+            check["outputs_finite"] = all(finite_output(value) for value in values.values())
+            check["output_tensor_specs"] = {
                 name: {"dtype": str(value.dtype), "shape": list(value.shape)}
                 for name, value in values.items()
             }
@@ -82,7 +88,7 @@ def adapted_source(repo):
                             + report_anchor)
     gate_anchor = '        del inputs\n        if args.kernel_benchmark:\n'
     assert source.count(gate_anchor) == 1
-    source = source.replace(gate_anchor, (ROOT / "gate.txt").read_text() + gate_anchor)
+    source = source.replace(gate_anchor, f"        _trial = {lock['trial']!r}\n" + (ROOT / "gate.txt").read_text() + gate_anchor)
     # Keep the raw events if the separate profiler capture or parsing fails.
     anchor = '            report["event_ms"] = samples\n'
     assert source.count(anchor) == 1
@@ -91,6 +97,23 @@ def adapted_source(repo):
     # Check each full F+B before the next frame so activation memory stays O(1).
     start=source.index("            pending = []\n            for mb in range(n_batches):")
     end=source.index("            inputs, x, p, dy, leaves = original",start)
+    reverse = """
+            pending, reverse_checks, order = [], [{}, {}], []
+            for mb in (0, 1):
+                inputs = dict(original[0])
+                inputs["ids"] = route_batches[mb].flatten(0, 1)
+                y, counts = forward(with_counts=True, microbatch=mb)
+                pending.append((mb, y, counts, op.last_plan if args.flexbal else None, inputs))
+                order.append(f"F{mb+1}")
+            while pending:
+                mb, y, counts, placement, inputs = pending.pop()
+                gradients = get_gradients(y, leaves, dy)
+                order.append(f"B{mb+1}")
+                actual = dict(zip(names, (y, *gradients), strict=True), counts=counts)
+                check_microbatch(actual, placement, reverse_checks[mb])
+                del y, counts, gradients, actual, placement
+            report["reverse_pair"] = dict(order=order, checks=reverse_checks)
+""" if lock['trial']['reverse_pair'] else ""
     source=source[:start]+"""            if args.reverse_check or args.microbatches or n_batches not in (1,5):
                 raise ValueError("V2 supports one or five sequential F+B routes only")
             checks = [{} for _ in range(n_batches)]
@@ -103,7 +126,7 @@ def adapted_source(repo):
                 actual = dict(zip(names, (y, *gradients), strict=True), counts=counts)
                 check_microbatch(actual, placement, checks[mb])
                 del y, counts, gradients, actual, placement
-"""+source[end:]
+"""+reverse+source[end:]
     # Record the actual routing indices used in the ordinary and profiler loops.
     for old,new in [
         ('        def step(with_counts=False):\n            y, counts = forward(with_counts)',"""        replay_log = []
@@ -126,6 +149,8 @@ def adapted_source(repo):
         if source.count(old)!=1: raise RuntimeError('V2 driver drift: '+old)
         source=source.replace(old,new)
     source=source.replace('            output["source_provenance"] = ','            output["wheel_sha256"] = json.loads((args.output / "runtime.json").read_bytes())["wheel_sha256"]\n            output["source_provenance"] = ')
+    source = source.replace(report_anchor, f"            output['trial'] = {lock['trial']!r}\n"
+                            + f"            output['protocol'] = {lock['protocol']!r}\n" + report_anchor)
     return path, source
 
 
