@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EP32 P50corr · FlexBal ON 与 Native</title>
+<style>
+:root{color-scheme:light;--ink:#162923;--muted:#50645d;--line:#d9e4df;--paper:#f3f7f5;
+  --on:#087661;--native:#955020}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1120px;margin:auto;padding:38px 20px 48px}
+h1{font-size:clamp(24px,4vw,39px);line-height:1.2;margin:5px 0 12px}
+h2{font-size:20px;margin:0}
+p{margin:0 0 10px}
+.sub,.note,.meta{color:var(--muted)}
+.sub{font-size:16px}
+.note,.meta{font-size:13px}
+.card{margin-top:18px;padding:22px;background:white;border:1px solid var(--line);border-radius:14px}
+.toolbar,.legend,.rank-head{display:flex;align-items:center;flex-wrap:wrap;gap:10px 20px}
+.rank-head{justify-content:space-between;margin-bottom:12px}
+label{white-space:nowrap}
+select{font:inherit;color:var(--ink);background:white;border:1px solid #9cad9f;border-radius:7px;padding:5px 9px;margin-left:6px}
+:focus-visible{outline:2px solid #005997;outline-offset:2px}
+.legend{margin:14px 0 9px}
+.swatch{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.on-color{color:var(--on)}.native-color{color:var(--native)}
+.on-fill{background:var(--on)}.native-fill{background:var(--native)}
+.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;text-align:right;white-space:nowrap}
+th,td{border-bottom:1px solid var(--line);padding:9px 8px}
+th:first-child,td:first-child{text-align:left}
+thead{color:var(--muted);font-size:13px}
+tbody tr:last-child>*{border-bottom:0}
+tbody tr:hover,tbody tr.selected{background:#f6faf8}
+.metric-selected{font-weight:750}
+.chart{min-width:165px;display:grid;gap:5px;padding:5px 0}
+.track{height:7px;background:var(--paper);border-radius:6px}
+.track span{height:100%;display:block;border-radius:6px}
+.rank-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:5px 12px}
+.rank{display:grid;grid-template-columns:28px 20px minmax(45px,1fr) 20px;gap:6px;align-items:center;
+  padding:5px 6px;border-bottom:1px solid var(--line);text-align:right}
+.rank .chart{min-width:0}
+.rank strong{font-weight:650;text-align:left}
+.rank .track{height:5px}
+.rounds{display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:7px;margin-top:10px}
+.round{background:var(--paper);border-radius:6px;text-align:center;padding:4px;font-size:12px}
+.round small{color:var(--muted);display:block}
+details{margin-top:16px}
+summary{cursor:pointer;font-weight:620}
+.meta{margin:9px 0 0;overflow-wrap:anywhere}
+@media(max-width:660px){main{padding:25px 12px}.card{padding:14px}th,td{padding:7px 6px}}
+</style>
+</head>
+<body><main>
+<header>
+  <h1>EP32 P50corr 性能对比</h1>
+  <p class="sub">Pangu 200B · MXFP8 · 单帧冻结路由 · 32 rank × 30 轮</p>
+  <p class="note">P50corr 是负载场景。表中的 P50 和 P95 是该场景下的耗时分位。</p>
+</header>
+<noscript><p>请启用 JavaScript 查看交互图。</p></noscript>
+<section class="card" aria-label="性能对比">
+  <div class="toolbar">
+    <label>计时范围<select id="scope">
+      <option value="event_ms">完整 Event</option><option value="kernel_ms">Profiler 主核</option>
+    </select></label>
+    <label>条形图<select id="metric">
+      <option value="p50_ms">P50 耗时</option><option value="p95_ms">P95 耗时</option><option value="mfu_pct">MFU</option>
+    </select></label>
+    <label>拖尾阶段<select id="phase">
+      <option value="complete">同轮配对 F+B</option><option value="forward">前向 F</option><option value="backward">反向 B</option>
+    </select></label>
+  </div>
+  <div class="legend">
+    <span class="on-color"><i class="swatch on-fill"></i>FlexBal ON</span>
+    <span class="native-color"><i class="swatch native-fill"></i>Native</span>
+    <span class="note" id="bar-note"></span>
+  </div>
+  <div class="scroll"><table>
+    <thead>
+    <tr><th rowspan="2" scope="col">阶段</th><th rowspan="2" scope="col">条形对比</th><th colspan="3" scope="colgroup" class="on-color">FlexBal ON</th>
+      <th colspan="3" scope="colgroup" class="native-color">Native</th><th rowspan="2" scope="col">P50 加速</th></tr>
+    <tr><th scope="col">P50 ms</th><th scope="col">P95 ms</th><th scope="col">MFU</th>
+      <th scope="col">P50 ms</th><th scope="col">P95 ms</th><th scope="col">MFU</th></tr>
+    </thead>
+    <tbody id="metrics"></tbody>
+  </table></div>
+  <p class="meta" id="scope-note"></p>
+</section>
+<section class="card" aria-label="拖尾 rank">
+  <div class="rank-head"><h2 id="rank-title">拖尾 rank 投票</h2>
+    <label>排序<select id="order">
+      <option value="total">合计票数</option><option value="on">FlexBal ON 票数</option>
+      <option value="native">Native 票数</option><option value="rank">Rank 编号</option>
+    </select></label>
+  </div>
+  <p class="note" id="leaders"></p>
+  <p class="note">每个 rank 左侧为 FlexBal ON，右侧为 Native。条形满格为 30 票。</p>
+  <div id="ranks" class="rank-grid"></div>
+  <details><summary>查看 30 轮的拖尾 rank</summary>
+    <p class="meta">两版各自运行，轮号是各自采样顺序。</p>
+    <div id="rounds" class="rounds"></div>
+  </details>
+</section>
+<section class="card" aria-label="采样与输入">
+  <h2>采样口径</h2>
+  <p class="meta" id="method"></p>
+  <p class="meta">每版每项都有 30 票，每轮耗时最大的 rank 获一票。并列时沿用汇总中编号较小的 rank。</p>
+  <details><summary>查看作业与冻结输入</summary>
+    <p class="meta" id="on-source"></p><p class="meta" id="native-source"></p><p class="meta" id="inputs"></p>
+  </details>
+</section>
+</main>
+<script>
+const data = {"sets":[{"job":"12-13 · 16:52:29","commit":"dca04e70329f0fba9e07cdddf34047e23c092047","maxReceived":32928,"replicas":28,"kernel_ms":{"forward":{"p50_ms":2.5787271562500003,"p95_ms":2.7439698976562497,"mfu_pct":63.75886506701847,"votes":[4,8,0,7,16,15,15,0,31,7,4,7,31,15,30,12,8,30,15,15,14,12,4,6,31,30,31,23,15,0],"counts":[3,0,0,0,3,0,1,3,2,0,0,0,2,0,1,6,1,0,0,0,0,0,0,1,0,0,0,0,0,0,3,4]},"backward":{"p50_ms":5.842459,"p95_ms":5.8978895499999995,"mfu_pct":56.283396015273716,"votes":[21,0,30,8,21,0,31,0,2,21,12,31,12,18,21,31,12,13,26,6,7,30,12,29,6,29,1,30,15,29],"counts":[3,1,1,0,0,0,2,1,1,0,0,0,4,1,0,1,0,0,1,0,0,4,0,0,0,0,1,0,0,3,3,3]},"complete":{"p50_ms":8.395701125,"p95_ms":8.56819639453125,"mfu_pct":58.75032270160761,"votes":[21,0,0,12,12,0,15,0,7,7,12,31,12,15,21,15,8,29,15,15,21,12,12,29,0,26,0,6,15,0],"counts":[7,0,0,0,0,0,1,2,1,0,0,0,6,0,0,6,0,0,0,0,0,3,0,0,0,0,1,0,0,2,0,1]}},"event_ms":{"forward":{"p50_ms":3.055983066558838,"p95_ms":3.1192483067512513,"mfu_pct":53.80157979250192,"votes":[4,4,21,30,30,15,30,21,12,23,23,26,15,23,2,23,20,23,28,23,23,24,24,24,24,23,23,24,24,24],"counts":[0,0,1,0,2,0,0,0,0,0,0,0,1,0,0,2,0,0,0,0,1,2,0,9,7,0,1,0,1,0,3,0]},"backward":{"p50_ms":5.892261505126953,"p95_ms":5.931547141075134,"mfu_pct":55.80767814087625,"votes":[16,19,19,19,19,19,19,19,19,19,19,19,19,19,5,19,19,19,16,19,16,16,19,19,19,19,19,19,19,19],"counts":[0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,4,0,0,25,0,0,0,0,0,0,0,0,0,0,0,0]},"complete":{"p50_ms":8.948394298553467,"p95_ms":9.011728000640868,"mfu_pct":55.121637909913666,"votes":[4,4,21,30,30,30,30,21,12,23,23,26,15,23,2,23,20,14,28,23,23,24,24,24,24,24,23,23,24,24],"counts":[0,0,1,0,2,0,0,0,0,0,0,0,1,0,1,1,0,0,0,0,1,2,0,8,7,0,1,0,1,0,4,0]}}},{"job":"12-13 · 17:10:59","commit":"e4f796c00997e7610bf5619fc5ac4d4a1e127141","maxReceived":57075,"replicas":0,"kernel_ms":{"forward":{"p50_ms":3.60987475,"p95_ms":3.8175220125,"mfu_pct":45.546377142309446,"votes":[12,4,28,29,7,7,20,20,23,16,28,18,24,20,23,14,14,3,24,20,24,3,23,3,3,1,3,31,20,14],"counts":[0,1,0,5,1,0,0,2,0,0,0,0,1,0,3,0,1,0,1,0,5,0,0,3,3,0,0,0,2,1,0,1]},"backward":{"p50_ms":7.4702699765625,"p95_ms":7.56104527265625,"mfu_pct":44.01894906498616,"votes":[28,27,31,7,28,31,14,7,24,22,14,22,26,28,26,18,26,26,14,30,26,6,30,6,26,30,30,30,7,26],"counts":[0,0,0,0,0,0,2,3,0,0,0,0,0,0,3,0,0,0,1,0,0,0,2,0,1,0,7,1,3,0,5,2]},"complete":{"p50_ms":11.046220125000001,"p95_ms":11.251989337500001,"mfu_pct":44.65329722007509,"votes":[28,28,31,7,28,7,12,21,27,20,15,22,26,22,24,22,30,26,24,22,26,22,8,6,6,30,30,30,20,30],"counts":[0,0,0,0,0,0,2,2,1,0,0,0,1,0,0,1,0,0,0,0,2,1,5,0,2,0,3,1,3,0,5,1]}},"event_ms":{"forward":{"p50_ms":3.899940013885498,"p95_ms":4.029901814460755,"mfu_pct":42.15878095934921,"votes":[9,5,16,14,22,19,10,31,27,22,29,1,31,30,27,8,26,5,5,25,0,5,10,20,10,9,15,29,25,22],"counts":[1,1,0,0,0,4,0,0,1,2,3,0,0,0,1,1,1,0,0,1,1,0,3,0,0,2,1,2,0,2,1,2]},"backward":{"p50_ms":8.00536060333252,"p95_ms":8.05516266822815,"mfu_pct":41.07665474346169,"votes":[0,19,19,19,5,19,5,5,19,5,19,5,18,19,18,19,18,19,5,5,0,5,20,5,19,5,19,3,5,19],"counts":[2,0,0,1,0,11,0,0,0,0,0,0,0,0,0,0,0,0,3,12,1,0,0,0,0,0,0,0,0,0,0,0]},"complete":{"p50_ms":11.897589683532715,"p95_ms":12.06943974494934,"mfu_pct":41.45798968699523,"votes":[6,5,16,10,22,19,10,31,27,22,29,1,31,30,27,8,26,5,5,25,0,5,10,5,10,9,15,25,25,22],"counts":[1,1,0,0,0,5,1,0,1,1,4,0,0,0,0,1,1,0,0,1,0,0,3,0,0,3,1,2,0,1,1,2]}}}],"route":"6f80711cf8074b2adf8fdda56ec79b68b2e8196e14bfd50ec0fbac214208e1a8","meta":"3079c4839b2e2f0920fa2e37e956c26e66006226c1e59079d35bd5e5ec66fd7f","protocol":"c0528706af4e54e2ca29b449ff0004b506fe7e388961691eb184bac2c7c8b391 \u00b7 Native 47a65479157a77405f75f402529b8328653af6c6c6003b19bd07517615ebdd15","nodes":["A","B","C","D"],"peak":864,"rounds":30,"ranks":32};
+const $ = id => document.getElementById(id);
+const phases = {forward: "前向 F", backward: "反向 B", complete: "同轮配对 F+B"};
+const metrics = {p50_ms: "P50 耗时", p95_ms: "P95 耗时", mfu_pct: "MFU"};
+const keys = Object.keys(metrics);
+const labels = ["FlexBal ON", "Native"];
+const rankIds = Array.from({length: data.ranks}, (_, rank) => rank);
+const ms = value => value.toFixed(3);
+const rate = value => value.toFixed(2) + "%";
+
+function bars(values, scale, note) {
+  return '<div class="chart" title="' + note + '">' + values.map((value, index) =>
+    '<div class="track"><span class="' + (index === 0 ? "on-fill" : "native-fill")
+    + '" style="width:' + (100 * value / scale) + '%"></span></div>'
+  ).join("") + '</div>';
+}
+
+function render() {
+  const scope = $("scope").value;
+  const metric = $("metric").value;
+  const phase = $("phase").value;
+  const order = $("order").value;
+  const sets = data.sets.map(run => run[scope]);
+  const scale = Math.max(...sets.flatMap(set => Object.keys(phases).map(key => set[key][metric])));
+  const format = metric === "mfu_pct" ? rate : value => ms(value) + " ms";
+  $("bar-note").textContent = metrics[metric] + "，共用零起点，满格 " + format(scale);
+  $("scope-note").textContent = scope === "kernel_ms"
+    ? "主核由 profiler 采样，配对值为同一轮、同一个 rank 的前向主核与反向主核耗时之和。"
+    : "完整 Event 从前向调用前到反向调用后计时，同时用中间 Event 划分前向和反向。";
+  $("metrics").innerHTML = Object.entries(phases).map(([key, label]) => {
+    const [on, native] = sets.map(set => set[key]);
+    const values = [on[metric], native[metric]];
+    const tip = labels.map((name, index) => name + " " + format(values[index])).join(" / ");
+    return '<tr class="' + (key === phase ? "selected" : "") + '"><th scope="row">' + label + '</th><td>'
+      + bars(values, scale, tip) + '</td>' + [on, native].map(row => keys.map(field =>
+        '<td class="' + (field === metric ? "metric-selected" : "") + '">'
+        + (field === "mfu_pct" ? rate(row[field]) : ms(row[field])) + '</td>').join("")).join("")
+      + '<td>' + (native.p50_ms / on.p50_ms).toFixed(3) + '×</td></tr>';
+  }).join("");
+
+  const [on, native] = sets.map(set => set[phase]);
+  const selected = [on, native];
+  const count = rank => {
+    if (order === "on") return on.counts[rank];
+    if (order === "native") return native.counts[rank];
+    if (order === "rank") return -rank;
+    return on.counts[rank] + native.counts[rank];
+  };
+  const ranked = [...rankIds].sort((a, b) => count(b) - count(a) || a - b);
+  $("rank-title").textContent = "拖尾 rank 投票 · " + phases[phase];
+  $("leaders").textContent = selected.map(({counts}, index) => {
+    const high = Math.max(...counts);
+    const leaders = rankIds.filter(rank => counts[rank] === high).map(rank => "R" + rank);
+    return labels[index] + " " + leaders.join("、") + (leaders.length > 1 ? " 各 " : " ")
+      + high + "/" + data.rounds + " 票";
+  }).join(" · ");
+  $("ranks").innerHTML = ranked.map(rank => {
+    const values = selected.map(run => run.counts[rank]);
+    const tip = "R" + rank + " · " + labels.map((label, index) => label + " " + values[index] + " 票").join(" / ");
+    return '<div class="rank" title="' + tip + '"><strong>R' + rank + '</strong>'
+      + '<span class="on-color">' + values[0] + '</span>'
+      + bars(values, data.rounds, tip)
+      + '<span class="native-color">' + values[1] + '</span></div>';
+  }).join("");
+  $("rounds").innerHTML = on.votes.map((rank, index) =>
+    '<div class="round"><small>第 ' + (index + 1) + ' 轮</small><span class="on-color">R' + rank
+    + '</span> / <span class="native-color">R' + native.votes[index] + '</span></div>'
+  ).join("");
+}
+
+$("method").textContent = "完整 Event 与 profiler 主核分开采样，本页使用常规性能作业。每轮先在同一 rank 内配对 F/B，"
+  + "再取 32 个 rank 中的最大耗时。P50/P95 由 30 个最大耗时计算。"
+  + "P50 加速为 Native P50 ÷ ON P50。MFU 沿用汇总，以各阶段 P50 和每卡 "
+  + data.peak + " TFLOP/s 名义峰值计算。";
+for (const [index, id] of ["on-source", "native-source"].entries()) {
+  const run = data.sets[index];
+  $(id).textContent = labels[index] + " · " + run.job + " · commit " + run.commit
+    + " · 最大接收行数 " + run.maxReceived + " · 副本数 " + run.replicas;
+}
+$("inputs").textContent = "节点 " + data.nodes.join("/") + " · 路由 " + data.route
+  + " · 路由元数据 " + data.meta + " · 独立驱动适配器的校验值 · ON " + data.protocol;
+for (const id of ["scope", "metric", "phase", "order"]) $(id).addEventListener("change", render);
+render();
+</script>
+<div style="clear:both;margin:28px auto 12px;text-align:center;font:14px/2 system-ui"><a style="color:#146e68;text-decoration:underline" href="../../index.html#perf">↑ 返回 FlexBal 分析目录</a></div></body>
+</html>

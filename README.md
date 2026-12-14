@@ -1,5 +1,22 @@
 # FlexBal Benchmark · EP32 200B
 
+## EP32 分析目录
+
+**[下载完整离线图册 ZIP](https://github.com/wanhaozhang/flexbal-benchmark/archive/refs/heads/main.zip)** · [目录页源码](index.html)
+
+解压整个仓库后双击根目录的 `index.html`。23 张交互图可按阶段、提交号和关键词筛选。保留目录结构即可离线跳转，无需启动服务。GitHub 文件页显示 HTML 源码，图中的外部源码链接需要相应访问权限。
+
+2026 年 12 月 13–14 日的 P50corr 分析中，配对主核最快版 `2b90836` 为 **8.1711 ms / 60.36% MFU**，同版完整 Event 为 8.7464 ms / 56.39%。核内 Timer 来自另一版 `dca04e7`。CPU 模型的双向 80% 是条件推演，尚待实测。
+
+| 分类 | 图表 |
+| --- | --- |
+| 负载与分配 | [逐 token 路由回放](replay/P50_replay.html) · [MoonEP 的 32 卡分配图](docs/P50_MoonEP.html) |
+| 算子原理与流水 | [一个专家，两张卡](analysis/pipeline/FlexBal-EP32-P50-principle.html) · [前反向流水总览](analysis/pipeline/FlexBal-EP32-P50-flow.html) · [当前流水与理想流水](analysis/pipeline/FlexBal-EP32-P50-ideal.html) |
+| 正式性能与版本对照 | [主核最快版的 30 轮轨迹](analysis/perf/P50corr_2b90836_Profiler.html) · [FlexBal ON 与 Native](analysis/perf/P50corr_compare.html) · [五版优化记录](analysis/perf/P50corr_evening.html) · [分组 dP 与 Native](analysis/perf/P50corr_dp_native.html) |
+| 核内打点与瓶颈 | [慢卡与阶段边界](analysis/timer/P50_ON_Timer.html) · [前向逐核图 · 隐藏等待](analysis/timer/TimerON_forward_work.html) · [反向逐核图 · 隐藏等待](analysis/timer/TimerON_backward_work.html) · [前向逐核图 · 含等待](analysis/timer/TimerON_forward_full.html) · [反向逐核图 · 含等待](analysis/timer/TimerON_backward_full.html) |
+| CPU 建模与优化 | [V3 关键路径复核](analysis/model/Replay.html) · [算力与带宽预算](analysis/model/roof_zero_1214.html) · [流水参数实验室](analysis/model/CPU_Lab.html) · [双向 80% 方案筛选](analysis/model/Compare.html) · [初版时间预算](analysis/model/P50.html) |
+| 历史负载与 P90 对照 | [均衡、P50 与 P90](analysis/archive/EP32.html) · [高偏载下的最慢卡](analysis/archive/P90_NATIVE_1213.html) · [同步优化前后](analysis/archive/P90-167709c.html) · [后续版本的尾段变化](analysis/archive/P90-1ed1355.html) |
+
 ## P50corr 全量路由回放
 
 **[下载离线交互图](https://github.com/wanhaozhang/flexbal-benchmark/raw/refs/heads/main/replay/P50_replay.html)** · [独立 CPU 脚本](replay/replay.py) · [复现说明与数据字段](replay/README.md) · [负载构造与校准](docs/P50-corr.md) · [旧版抽样图](docs/P50_MoonEP.html)

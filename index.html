@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlexBal 分析目录 · EP32 / P50corr</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#102c39;--muted:#506674;--soft:#d9e3e6;--teal:#08776c;--mono:ui-monospace,Consolas,monospace;color-scheme:light}
+body{margin:0;background:#f4f7f8;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif;color:var(--ink)}
+main,header>div,footer{width:min(1200px,92%);margin:auto}
+a{color:inherit;text-decoration:none}button,input{font:inherit;color:inherit}button{cursor:pointer}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #269fa5;outline-offset:2px}
+header>div,.brand,nav,.meta,.top,.bar,.line,.row,footer{display:flex;align-items:center}
+header>div,footer,.top,.line{justify-content:space-between}
+header{background:white;border-bottom:1px solid var(--soft)}
+header>div{height:64px}.brand{font-weight:700;font-size:17px;gap:11px;letter-spacing:-.4px}
+.brand svg{width:30px;height:30px}.brand span{font-size:13px;font-weight:500;color:var(--muted);border-left:1px solid var(--soft);padding-left:14px;margin-left:3px;letter-spacing:.4px}
+nav{gap:26px;color:var(--muted);font-size:14px}nav a:hover,footer a:hover{color:var(--teal);text-decoration:underline}
+.hero{margin:28px auto 0;display:grid;grid-template-columns:1fr 1.07fr;align-items:center;gap:5%;padding:38px 4%;background:#102e3b;color:white;border-radius:19px}
+.meta{font:600 13px/1.6 var(--mono);color:#89e5d5;letter-spacing:1.1px;gap:10px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(29px,3.4vw,46px);font-weight:690;letter-spacing:-1.2px;line-height:1.3;margin:12px 0}
+.hero p{font-size:15px;line-height:1.8;color:#c2d5df}
+.shape{margin-top:17px;font:13px/1.6 var(--mono);color:#a1c4d1}
+.plot{padding:5px 0}.plot .line{margin-bottom:21px;gap:6px;font-size:15px}
+.plot .line span{color:#acc6d0;font:12px var(--mono)}
+.row{gap:14px;font-size:13px;line-height:1.35;margin:14px 0;font-variant-numeric:tabular-nums}
+.row span{width:74px}.row strong{width:59px;text-align:right;font:600 16px var(--mono)}.row small{color:#c0d6de;text-align:right;font:13px var(--mono);width:77px}
+.track{flex:1;background:#294958;height:10px;border-radius:3px;position:relative}
+.track i{background:#6fdfcd;display:block;width:var(--w);height:100%;border-radius:3px}
+.row:nth-child(3) i{background:#ffbc79}.row:nth-child(n+4) i{background:#97bde9}
+.track.mark:after{content:"";position:absolute;top:-5px;bottom:-5px;width:2px;left:80%;background:#fff}
+.plot .note{font-size:12px;line-height:1.5;color:#bfd4db;margin-top:18px}
+.route{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--soft);border:1px solid var(--soft);border-radius:14px;overflow:hidden;margin:16px 0 24px}
+.route a{padding:17px 20px;display:grid;grid-template-columns:28px 1fr auto;background:white;gap:0 10px;align-items:center}
+.route a:hover{background:#e9faf5}.route small{grid-column:2/-1;color:var(--muted);font-size:13px}.route span{font:600 13px var(--mono);color:var(--teal)}
+.route b{font-size:16px}.route i,.arrow{font:20px/1 system-ui;color:var(--teal)}
+.bar{gap:10px;padding:14px 0;border-bottom:1px solid #d1dee1;flex-wrap:wrap;background:#f4f7f8;position:sticky;top:0;z-index:3}
+.filters{display:flex;gap:5px;flex-wrap:wrap}
+.filters button,#reset{border:0;border-radius:7px;background:transparent;padding:6px 12px;font-weight:550;font-size:14px}
+.filters button:hover,#reset:hover{background:#e2eced}.filters button[aria-pressed=true]{background:#163c49;color:white}
+#num{color:var(--muted);font-size:13px;margin-left:auto}
+input{padding:8px 12px 8px 36px;background:white;border-radius:9px;border:1px solid #cad7db;font-size:14px;width:100%}
+label{position:relative;width:242px}label svg{position:absolute;left:11px;top:11px;pointer-events:none}
+section[id],#catalog{scroll-margin-top:78px}section[id]{padding:29px 0 9px}
+section h2{font-size:21px;letter-spacing:.1px;display:flex;align-items:center;gap:12px}
+section h2 span{font:600 15px var(--mono);color:var(--c);border-bottom:2px solid;padding:3px 0}
+section p{margin:4px 0 15px;color:var(--muted);font-size:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:12px}
+article{min-width:0}.cards a{display:flex;flex-direction:column;height:100%;border:1px solid var(--soft);background:white;border-radius:12px;padding:18px 21px 15px;transition:box-shadow .16s,border-color .16s}
+.cards a:hover{border-color:var(--c);box-shadow:0 5px 15px #0a383d0c}
+.top{gap:8px}.top span{font:600 12px/1.65 var(--mono),"Microsoft YaHei";color:var(--c);background:var(--bg);padding:2px 8px;border-radius:4px}
+.top span.warn{color:#905016;background:#fff0d8}
+.arrow{color:#78929e}.cards a:hover .arrow{color:var(--c)}
+h3{font-size:18px;margin:10px 0 4px}.cards p{margin:0 0 12px;line-height:1.65}
+.cards small{font:12px/1.5 var(--mono);overflow-wrap:anywhere;color:#5a7180;margin-top:auto}
+#blank{text-align:center;padding:56px 6px}#reset{color:var(--teal);text-decoration:underline}
+#method{background:#e8eff1;border-radius:14px;padding:24px 28px;margin:34px auto 24px;scroll-margin-top:90px}
+#method h2{font-size:19px}.notes{display:grid;grid-template-columns:1fr 1fr;gap:18px 36px;margin-top:16px}
+.notes p{font-size:14px;color:#415966}.notes b{display:block;color:var(--ink);margin-bottom:4px}
+footer{padding:2px 0 34px;color:var(--muted);font-size:13px;gap:12px}
+[hidden]{display:none!important}
+@media(max-width:1040px){.hero{gap:3%;grid-template-columns:1fr 1.1fr;padding:26px}.route a{padding:14px;gap:0 4px}.route small{font-size:12px}.bar{position:static}.filters{gap:2px}.filters button{padding:6px 8px}section[id],#catalog,#method{scroll-margin-top:12px}}
+@media(max-width:830px){.hero{grid-template-columns:1fr;gap:23px}.route{grid-template-columns:1fr 1fr}.filters{width:100%}label{flex:1;order:1}#num{order:2}nav{gap:12px}.brand span{display:none}}
+@media(max-width:580px){main,header>div,footer{width:92%}nav a:first-child{display:none}nav{font-size:12px}.brand{font-size:15px;gap:6px}.brand svg{width:25px}header>div{height:55px}.hero{padding:22px 17px 16px;margin-top:15px}.meta,.shape{font-size:11px}.hero p{font-size:14px}.plot{border-top:1px solid #36515f;padding-top:16px}.plot .line{font-size:13px}.plot .line span{font-size:11px}.row{gap:6px;font-size:12px}.row span{width:61px}.row strong{font-size:14px;width:53px}.row small{font-size:11px;width:62px}.route{margin-bottom:8px}.route a{grid-template-columns:1fr auto;padding:13px 11px}.route span{display:none}.route b{font-size:14px}.route small{grid-column:1/-1}.filters button{font-size:13px}.notes{grid-template-columns:1fr}#method{padding:18px}footer{align-items:start}footer a{white-space:nowrap}.cards{grid-template-columns:1fr}}
+</style>
+<header id="start"><div><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#113745"/><path stroke="#75ebd6" stroke-width="3" d="M6 9h20M6 16h8m3 0h9M6 23h14"/><path stroke="white" stroke-width="3" d="M23 23h3"/></svg>FlexBal<span>Benchmark / 分析目录</span></div><nav><a href="#catalog">全部图表</a><a href="#method">统计口径</a><a href="https://github.com/wanhaozhang/flexbal-benchmark">GitHub ↗</a></nav></div></header>
+<main>
+<div class="hero"><div>
+<div class="meta">MEGAMOE　/　EP32　/　MXFP8</div>
+<h1>P50corr 性能分析</h1>
+<p>负载均衡后，反向距离 80% MFU 还差多少？<br>按这组实测，反向主核需缩短 <b style="color:#ffca94">1.5113 ms</b>，前向需缩短 0.5070 ms。</p>
+<div class="shape">200B · M4096 · H3584 · F1792 · E256 · Top8 + 1 共享</div></div>
+<div class="plot"><div class="line"><b>配对主核最快版 · MFU</b><span>2b90836 / TIMER OFF</span></div>
+<div class="row"><span>前向主核</span><div class="track mark"><i style="--w:64.17%"></i></div><strong>64.17%</strong><small>2.5622 ms</small></div><div class="row"><span>反向主核</span><div class="track mark"><i style="--w:58.49%"></i></div><strong>58.49%</strong><small>5.6217 ms</small></div><div class="row"><span>配对主核</span><div class="track"><i style="--w:60.36%"></i></div><strong>60.36%</strong><small>8.1711 ms</small></div><div class="row"><span>完整 Event</span><div class="track"><i style="--w:56.39%"></i></div><strong>56.39%</strong><small>8.7464 ms</small></div>
+<div class="note">白线为前向、反向各自的 80% 目标。配对时间按同卡同轮统计。</div></div></div>
+<div class="route"><a href="replay/P50_replay.html" target="_blank" rel="noopener"><span>01</span><b>看负载</b><i>↗</i><small>从 token 到专家</small></a><a href="analysis/pipeline/FlexBal-EP32-P50-principle.html" target="_blank" rel="noopener"><span>02</span><b>读原理</b><i>↗</i><small>跟踪 E153 的两张卡</small></a><a href="analysis/pipeline/FlexBal-EP32-P50-flow.html" target="_blank" rel="noopener"><span>03</span><b>查瓶颈</b><i>↗</i><small>前反向逐核流水</small></a><a href="analysis/model/Replay.html" target="_blank" rel="noopener"><span>04</span><b>试方案</b><i>↗</i><small>V3 关键路径回放</small></a></div>
+<div id="catalog" class="bar"><div class="filters" aria-label="按类别筛选"><button type="button" data-key="all" aria-pressed="true">全部</button><button type="button" data-key="load" aria-pressed="false">负载</button><button type="button" data-key="pipeline" aria-pressed="false">原理</button><button type="button" data-key="perf" aria-pressed="false">性能</button><button type="button" data-key="timer" aria-pressed="false">打点</button><button type="button" data-key="model" aria-pressed="false">建模</button><button type="button" data-key="archive" aria-pressed="false">历史对照</button></div>
+<span id="num" aria-live="polite">23 / 23 页</span>
+<label><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5a7382" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input type="search" id="search" aria-label="搜索图表和版本" placeholder="搜索图表、阶段或提交号"></label></div>
+<div id="library"><section id="load" style="--c:#077468;--bg:#e2f5f2"><h2><span>01</span>负载与分配</h2><p>看懂 P50corr 的来源，追踪 token 经过哪些专家、由哪张卡执行。</p><div class="cards"><article data-tags="planner 逻辑 物理 全量"><a href="replay/P50_replay.html" target="_blank" rel="noopener"><div class="top"><span class="">全量路由</span><i class="arrow">↗</i></div><h3>逐 token 路由回放</h3><p>查询 131,072 个 token 的 Top8，反查执行卡、物理槽和来源配额。</p><small>P50_replay.html</small></a></article>
+<article data-tags="planner 热点 负载"><a href="docs/P50_MoonEP.html" target="_blank" rel="noopener"><div class="top"><span class="">抽样图</span><i class="arrow">↗</i></div><h3>MoonEP 的 32 卡分配图</h3><p>从专家计数到副本分配，查看 57,075 行的峰值怎样降到 32,928 行。</p><small>P50_MoonEP.html</small></a></article>
+</div></section>
+<section id="pipeline" style="--c:#3459a6;--bg:#e9effc"><h2><span>02</span>算子原理与流水</h2><p>从单个专家的分流、回发和梯度归主，走到全组最慢卡。</p><div class="cards"><article data-tags="原理 W1 W2 dW zero copy"><a href="analysis/pipeline/FlexBal-EP32-P50-principle.html" target="_blank" rel="noopener"><div class="top"><span class="">E153</span><i class="arrow">↗</i></div><h3>一个专家，两张卡</h3><p>跟着 R19 和 R06 走一遍前向与反向，查看激活回传和副本梯度归主的依赖。</p><small>FlexBal-EP32-P50-principle.html</small></a></article>
+<article data-tags="timer profiler dca04e7 2b90836 c9324b5 前向 反向"><a href="analysis/pipeline/FlexBal-EP32-P50-flow.html" target="_blank" rel="noopener"><div class="top"><span class="">32 卡 × 96 轨</span><i class="arrow">↗</i></div><h3>前反向流水总览</h3><p>对齐本卡阶段边界，切换方向、rank 和核组，结合正式性能定位耗时。</p><small>FlexBal-EP32-P50-flow.html</small></a></article>
+<article data-tags="V3 预测 前向 反向 模型 c9324b5"><a href="analysis/pipeline/FlexBal-EP32-P50-ideal.html" target="_blank" rel="noopener"><div class="top"><span class="">80% 设计</span><i class="arrow">↗</i></div><h3>当前流水与理想流水</h3><p>逐段对照 GMM2 发送、dP 回发与梯度归主的重叠机会，检查优化余量。</p><small>FlexBal-EP32-P50-ideal.html</small></a></article>
+</div></section>
+<section id="perf" style="--c:#076781;--bg:#e0f3f8"><h2><span>03</span>正式性能与版本对照</h2><p>先查 30 轮计时，再对比版本。带退出告警的样本单独标记。</p><div class="cards"><article data-tags="Timer OFF 60.36% 56.39% 实测"><a href="analysis/perf/P50corr_2b90836_Profiler.html" target="_blank" rel="noopener"><div class="top"><span class="">2b90836</span><i class="arrow">↗</i></div><h3>主核最快版的 30 轮轨迹</h3><p>在 Profiler 中切换前向、反向和同卡配对，定位中位轮与最慢轮。核内 Timer 关闭。</p><small>P50corr_2b90836_Profiler.html</small></a></article>
+<article data-tags="实测 对比 baseline"><a href="analysis/perf/P50corr_compare.html" target="_blank" rel="noopener"><div class="top"><span class="">dca04e7</span><i class="arrow">↗</i></div><h3>FlexBal ON 与 Native</h3><p>在同一帧上对照 e4f796c 原生路径，检查两种实现各自的慢卡分布。</p><small>P50corr_compare.html</small></a></article>
+<article data-tags="实测 4cad4b5 a83bcf5 dca04e7 e4f796c 57.64%"><a href="analysis/perf/P50corr_evening.html" target="_blank" rel="noopener"><div class="top"><span class="">e2d0e38</span><i class="arrow">↗</i></div><h3>五版优化记录</h3><p>对照原生、原 ON、分组 dP、归主轮转和 dX 前移。完整 Event 最快为 8.5576 ms。</p><small>P50corr_evening.html</small></a></article>
+<article data-tags="实测 e4f796c"><a href="analysis/perf/P50corr_dp_native.html" target="_blank" rel="noopener"><div class="top"><span class="warn">退出告警</span><i class="arrow">↗</i></div><h3>分组 dP 与 Native</h3><p>a83bcf5 已完成采样，退出阶段触发告警。保留这组数据用来诊断，单独看待。</p><small>P50corr_dp_native.html</small></a></article>
+</div></section>
+<section id="timer" style="--c:#614ca0;--bg:#f0ebfc"><h2><span>04</span>核内打点与瓶颈</h2><p>dca04e7 · Timer ON。先定位慢卡，再用含等待图查依赖。每卡独立归零，跨卡时刻不能直接相减。</p><div class="cards"><article data-tags="前向 反向"><a href="analysis/timer/P50_ON_Timer.html" target="_blank" rel="noopener"><div class="top"><span class="">速览</span><i class="arrow">↗</i></div><h3>慢卡与阶段边界</h3><p>按最慢次数选卡，从阶段最晚结束点定位时间窗。逐核细节见下方四张图。</p><small>P50_ON_Timer.html</small></a></article>
+<article data-tags="forward 无等待"><a href="analysis/timer/TimerON_forward_work.html" target="_blank" rel="noopener"><div class="top"><span class="">隐藏等待</span><i class="arrow">↗</i></div><h3>前向逐核图</h3><p>突出 FlexBal，追踪 Dispatch、W1 / W2、GMM 和 Combine 的重叠。</p><small>TimerON_forward_work.html</small></a></article>
+<article data-tags="backward 无等待"><a href="analysis/timer/TimerON_backward_work.html" target="_blank" rel="noopener"><div class="top"><span class="">隐藏等待</span><i class="arrow">↗</i></div><h3>反向逐核图</h3><p>检查 VJP、dW、dX 回发和副本归主的交错次序。</p><small>TimerON_backward_work.html</small></a></article>
+<article data-tags="forward wait"><a href="analysis/timer/TimerON_forward_full.html" target="_blank" rel="noopener"><div class="top"><span class="">含等待</span><i class="arrow">↗</i></div><h3>前向逐核图</h3><p>查看首批输入到达、权重就绪与末段发送前后的等待区间。</p><small>TimerON_forward_full.html</small></a></article>
+<article data-tags="backward wait"><a href="analysis/timer/TimerON_backward_full.html" target="_blank" rel="noopener"><div class="top"><span class="">含等待</span><i class="arrow">↗</i></div><h3>反向逐核图</h3><p>放大末尾 500 µs，检查回发、归主和最终同步谁最后完成。</p><small>TimerON_backward_full.html</small></a></article>
+</div></section>
+<section id="model" style="--c:#935110;--bg:#fff2df"><h2><span>05</span>CPU 建模与优化</h2><p>优先看 V3。早期模型保留供复盘，过线预测不能当作设备成绩。</p><div class="cards"><article data-tags="回放 80% cf4ef23 V3"><a href="analysis/model/Replay.html" target="_blank" rel="noopener"><div class="top"><span class="">当前模型</span><i class="arrow">↗</i></div><h3>V3 关键路径复核</h3><p>切换专家放置、生产空档、回发与归主策略，比较哪条路径最后完成。</p><small>Replay.html</small></a></article>
+<article data-tags="HBM 950 零拷贝 zero-copy"><a href="analysis/model/roof_zero_1214.html" target="_blank" rel="noopener"><div class="top"><span class="">资源上限</span><i class="arrow">↗</i></div><h3>算力与带宽预算</h3><p>调整片外和互联带宽，比较 EP32 P50corr 与 EP8 单热点的资源约束。</p><small>roof_zero_1214.html</small></a></article>
+<article data-tags="模拟 实测 2b90836"><a href="analysis/model/CPU_Lab.html" target="_blank" rel="noopener"><div class="top"><span class="">历史拟合</span><i class="arrow">↗</i></div><h3>流水参数实验室</h3><p>对照历史采样，改变分块、空档与归主时机，查看最慢卡和主核上限。</p><small>CPU_Lab.html</small></a></article>
+<article data-tags="v2"><a href="analysis/model/Compare.html" target="_blank" rel="noopener"><div class="top"><span class="">V2 · 已修订</span><i class="arrow">↗</i></div><h3>双向 80% 方案筛选</h3><p>回顾副本数和放置策略的敏感性。旧模型假设 dZ 较早就绪，结论以 V3 为准。</p><small>Compare.html</small></a></article>
+<article data-tags="v1"><a href="analysis/model/P50.html" target="_blank" rel="noopener"><div class="top"><span class="">V1 · 已修订</span><i class="arrow">↗</i></div><h3>初版时间预算</h3><p>查看计算、回发和归主的初始预算，了解早期估算为何偏乐观。</p><small>P50.html</small></a></article>
+</div></section>
+<section id="archive" style="--c:#506474;--bg:#e8eff3"><h2><span>06</span>历史负载与 P90 对照</h2><p>以下使用 V1 路由。dev_p50 和 dev_p50_corr 的构造不同，请在各自场景内比较。</p><div class="cards"><article data-tags="control_balanced dev_p50 dev_p90"><a href="analysis/archive/EP32.html" target="_blank" rel="noopener"><div class="top"><span class="">6cbf520</span><i class="arrow">↗</i></div><h3>均衡、P50 与 P90</h3><p>同版三组 FlexBal ON 实测，比较主核时间、负载峰值和副本数量。</p><small>EP32.html</small></a></article>
+<article data-tags="bc08e24 1ed1355"><a href="analysis/archive/P90_NATIVE_1213.html" target="_blank" rel="noopener"><div class="top"><span class="">Native 对照</span><i class="arrow">↗</i></div><h3>高偏载下的最慢卡</h3><p>检查 R17 的原生热点在负载均衡后是否仍决定每轮耗时。</p><small>P90_NATIVE_1213.html</small></a></article>
+<article data-tags="timer"><a href="analysis/archive/P90-167709c.html" target="_blank" rel="noopener"><div class="top"><span class="">167709c</span><i class="arrow">↗</i></div><h3>同步优化前后</h3><p>与 6cbf520 对照，按最接近退核的阶段排序，分开阅读诊断和正式计时。</p><small>P90-167709c.html</small></a></article>
+<article data-tags="timer"><a href="analysis/archive/P90-1ed1355.html" target="_blank" rel="noopener"><div class="top"><span class="">1ed1355</span><i class="arrow">↗</i></div><h3>后续版本的尾段变化</h3><p>对照 167709c 的阶段结束点、累计区间及最后 500 µs 内的工作。</p><small>P90-1ed1355.html</small></a></article>
+</div></section>
+</div>
+<div id="blank" hidden>没有匹配的图表。<button id="reset">清空筛选</button></div>
+<aside id="method"><h2>怎么读这些数据</h2><div class="notes">
+<p><b>负载场景与时间分位</b>P50corr 是由真实专家计数合成的单帧路由，逐 token 分配来自重建。共 32 卡，每卡 4,096 个 token，每卡 8 个本地专家，另有 1 个同宽共享专家。表里的耗时 P50 指采样中位数。</p>
+<p><b>主核与完整 Event</b>按每卡 864 TFLOP/s 计入共享专家。预热 5 轮，正式 30 轮。配对先求同卡前反向之和，再取每轮 32 卡最大值，最后取中位数。完整 Event 单独采样，最快版为 e2d0e38，8.5576 ms / 57.64%。</p>
+<p><b>打点与代码版本</b>正式主核成绩取自 2b90836，核内打点来自 dca04e7。嵌套打点不能相加，隐藏等待后父区间仍可能含等待。流水图中的 c9324b5 是代码对照版本，尚无这帧的完整 EP32 成绩。源码外链需要仓库访问权限。</p>
+<p><b>为什么 V3 仍需实测</b>V3 以 cf4ef23 为代码基点，加入 X、dZ 的生产时刻约束，按计算、回发、归主三条路径最晚结束点计时。乐观条件下前反向为 1.9823 / 4.0352 ms，反向仅余 75 µs，小于按节点留出校准的逐卡平均绝对误差 138 µs。</p>
+</div></aside>
+</main><footer><span>FlexBal Benchmark　·　2026.12.13 – 12.14　·　离线图表</span><a href="#start">回到顶部 ↑</a></footer>
+<script>
+const $=s=>document.querySelector(s),all=s=>Array.from(document.querySelectorAll(s));
+const buttons=all('[data-key]'),cards=all('article'),groups=all('#library section'),search=$('#search');
+let active='all';
+function filter(){
+ const terms=search.value.trim().toLowerCase().split(/\s+/);
+ let count=0;
+ buttons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.key===active));
+ for(const group of groups){
+  let hits=0;
+  for(const c of group.querySelectorAll('article')){
+   const text=[group.querySelector('h2').textContent,group.querySelector('p').textContent,c.textContent,c.dataset.tags].join(' ').toLowerCase();
+   c.hidden=(active!=='all'&&active!==group.id)||!terms.every(w=>text.includes(w));
+   if(!c.hidden)hits++;
+  }
+  group.hidden=hits===0;count+=hits;
+ }
+ $('#num').textContent=count+' / '+cards.length+' 页';$('#blank').hidden=count>0;
+}
+function reset(){search.value='';active='all';filter()}
+buttons.forEach(b=>b.onclick=()=>{active=b.dataset.key;filter();$('#catalog').scrollIntoView()});
+search.oninput=filter;$('#reset').onclick=reset;
+$('nav a').onclick=reset;
+addEventListener('pageshow',filter);
+addEventListener('hashchange',()=>{const s=groups.find(g=>'#'+g.id===location.hash);if(s&&s.hidden){reset();s.scrollIntoView()}});
+</script></html>
