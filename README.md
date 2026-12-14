@@ -1,12 +1,21 @@
 # FlexBal Benchmark · EP32 200B
 
-**[下载 P50 × MoonEP 交互图](https://github.com/wanhaozhang/flexbal-benchmark/raw/refs/heads/main/docs/P50_MoonEP.html)** · [查看 HTML 源码](docs/P50_MoonEP.html) · [负载构造与校准方法](docs/P50-corr.md)
+## P50corr 全量路由回放
 
-下载后用浏览器打开 `P50_MoonEP.html`，已克隆仓库可直接双击 `docs/P50_MoonEP.html`。数据已内嵌，离线可用，无需安装依赖或连接 NPU。
+**[下载离线交互图](https://github.com/wanhaozhang/flexbal-benchmark/raw/refs/heads/main/replay/P50_replay.html)** · [独立 CPU 脚本](replay/replay.py) · [复现说明与数据字段](replay/README.md) · [负载构造与校准](docs/P50-corr.md) · [旧版抽样图](docs/P50_MoonEP.html)
 
-建议先在「均衡前后」点选最忙的 R16，看它原本负责的 57,075 行分到了哪些卡。再到「Planner 逐步回放」逐步查看 31 次配额分配，在「专家与来源配额」追踪一个 token 的 8 条路由，最后用「卡间流量」比较均衡前后的通信分布。「P50 怎么来」展示了从 384 个专家的真实计数到 256 个专家的 Top8 回放过程。
+下载后用浏览器打开 `P50_replay.html`，或直接双击仓库里的 `replay/P50_replay.html`。页面内嵌全部 131,072 个 token 的 Top8 和物理路由，无需联网或连接 NPU。
 
-图中使用与 `p50corr-on` 相同的冻结路由 `dev_p50_corr`。真实日志只提供专家计数，来源和逐 token 路由由脚本合成。图中的负载与卡间行数由 CPU 复算，实际耗时和 MFU 需在 NPU 上测量。
+在「逐 token 查询」对比 R0 的 token 1698 和 1699。两者都选中了 E145，前者由 R5 的槽 8 执行，后者由 R12 的槽 8 执行。点击执行卡可反查副本及来源。在「Token 分布与槽位」可以看到，13.02% 的路由换了执行卡，涉及 67.97% 的 token。
+
+在仓库根目录运行下列命令可生成同一份 HTML、逻辑与物理 ID、专家分布和来源配额。追加 `--csv` 可导出全部 1,048,576 条路由。输出目录需为空或尚未创建。
+
+~~~bash
+python -m pip install numpy==2.5.5
+python replay/replay.py --out p50_output
+~~~
+
+回放使用与 `p50corr-on` 相同的冻结输入。真实日志提供专家计数，脚本合成逐 token Top8，按比例配额重建执行位置，并校验路由哈希、计划摘要和 32 卡实测槽位。设备未逐条转储物理 ID。耗时和 MFU 需在 NPU 上测量。
 
 ## 日常性能测试
 
