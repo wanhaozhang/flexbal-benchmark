@@ -1,5 +1,15 @@
 # FlexBal Benchmark · EP32 200B
 
+**[下载 P50 × MoonEP 交互图](https://github.com/wanhaozhang/flexbal-benchmark/raw/refs/heads/main/docs/P50_MoonEP.html)** · [查看 HTML 源码](docs/P50_MoonEP.html) · [负载构造与校准方法](docs/P50-corr.md)
+
+下载后用浏览器打开 `P50_MoonEP.html`，已克隆仓库可直接双击 `docs/P50_MoonEP.html`。数据已内嵌，离线可用，无需安装依赖或连接 NPU。
+
+建议先在「均衡前后」点选最忙的 R16，看它原本负责的 57,075 行分到了哪些卡。再到「Planner 逐步回放」逐步查看 31 次配额分配，在「专家与来源配额」追踪一个 token 的 8 条路由，最后用「卡间流量」比较均衡前后的通信分布。「P50 怎么来」展示了从 384 个专家的真实计数到 256 个专家的 Top8 回放过程。
+
+图中使用与 `p50corr-on` 相同的冻结路由 `dev_p50_corr`。真实日志只提供专家计数，来源和逐 token 路由由脚本合成。图中的负载与卡间行数由 CPU 复算，实际耗时和 MFU 需在 NPU 上测量。
+
+## 日常性能测试
+
 **每轮只跑一次 `p50corr-on`。** 固定 EP32、M4096、接收容量 78,080、Timer OFF。先在未改动的算子上留一次基线，再改一个变量，同条件测候选。两次保留各自的结果目录。
 
 ~~~powershell
