@@ -1,4 +1,10 @@
-# FlexBal Benchmark · EP32 200B
+# FlexBal Benchmark · 200B · EP32 / EP64
+
+## EP64 · 8 机 64 卡
+
+**[生成与上机指南](ep64/README.md)** · [路由生成器](ep64/generate.py) · [两帧 CPU 参考](ep64/frozen.json)
+
+在仓库根目录执行 `python ep64/generate.py`，默认只生成一帧 P50，输出到 `ep64/out/p50/`。日常跑 ON，定版再按需生成 P90。EP64 取每卡 4 个原属专家、4 个副本槽，独立从 15,200 条盘古计数投影选帧。下面的图册、回放和根目录启动命令仍用于 EP32。
 
 ## EP32 分析目录
 

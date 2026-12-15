@@ -1,0 +1,118 @@
+{
+  "p50": {
+    "case": "p50",
+    "key": [
+      384,
+      59,
+      17
+    ],
+    "population_percentile": 49.92105263157895,
+    "ep": 64,
+    "tokens_per_rank": 4096,
+    "experts": 256,
+    "topk": 8,
+    "hidden": 3584,
+    "ffn": 1792,
+    "home_experts": 4,
+    "shared_experts": 1,
+    "capacity": 114944,
+    "seed": 20261215,
+    "route_sha256": "5b485727dd45cb2f6fa9c6edd4cf0cf3ff5d5087097461fac222f3930f5ffbce",
+    "plan_digest": {
+      "on": "64b3816e0957c689d76a7d5ef34d055b0a8fcc81276d64a823972b0437c6a880",
+      "fixed": "c411ba4368c3a09c04ef49ac3ea163a849e96bdfb8b3c61d2d7b54b4e1c18bbc"
+    },
+    "changed_tokens": 213140,
+    "moved_rows": 391663,
+    "stats": {
+      "rank_peak": 2.3255615234375,
+      "node_peak": 1.2167282104492188,
+      "expert_peak": 4.3704833984375,
+      "moved": 0.18675947189331055,
+      "replicas": 63,
+      "cross_replicas": 56,
+      "max_out": 6,
+      "max_in": 1,
+      "hot_slot": 24349,
+      "max_tiles": 132
+    },
+    "adjacent_overlap": 2.258402,
+    "adjacent_ge3": 0.425477,
+    "fixed": {
+      "rank_min": 8419,
+      "rank_max": 76204,
+      "cross_rows": 1838285,
+      "busiest_node_pair": 40456,
+      "busiest_cross_rank_pair": 1609,
+      "cross_rank_cv": 0.464681,
+      "distinct_targets_per_token": 7.669205
+    },
+    "on": {
+      "rank_min": 32768,
+      "rank_max": 32768,
+      "cross_rows": 1836799,
+      "busiest_node_pair": 34001,
+      "busiest_cross_rank_pair": 740,
+      "cross_rank_cv": 0.137374,
+      "distinct_targets_per_token": 7.702274
+    }
+  },
+  "p90": {
+    "case": "p90",
+    "key": [
+      128,
+      34,
+      13
+    ],
+    "population_percentile": 89.98026315789474,
+    "ep": 64,
+    "tokens_per_rank": 4096,
+    "experts": 256,
+    "topk": 8,
+    "hidden": 3584,
+    "ffn": 1792,
+    "home_experts": 4,
+    "shared_experts": 1,
+    "capacity": 114944,
+    "seed": 20261217,
+    "route_sha256": "7ce7e491037b0f857fa7795ee9f4071ff59a77ba9e6449289ee3d497bb3693e8",
+    "plan_digest": {
+      "on": "a3145a473c686711288849dd35874a34a25c3440c29d00f935faa89b0d301bd3",
+      "fixed": "786ed5b40dc68249af6604df5b45bcd5e4fef82ce20dc92d6754a80722cd7654"
+    },
+    "changed_tokens": 251490,
+    "moved_rows": 657170,
+    "stats": {
+      "rank_peak": 3.50244140625,
+      "node_peak": 1.3958892822265625,
+      "expert_peak": 8.43017578125,
+      "moved": 0.31336307525634766,
+      "replicas": 63,
+      "cross_replicas": 56,
+      "max_out": 6,
+      "max_in": 1,
+      "hot_slot": 31339,
+      "max_tiles": 132
+    },
+    "adjacent_overlap": 2.38001,
+    "adjacent_ge3": 0.449989,
+    "fixed": {
+      "rank_min": 1429,
+      "rank_max": 114768,
+      "cross_rows": 1837630,
+      "busiest_node_pair": 46889,
+      "busiest_cross_rank_pair": 2498,
+      "cross_rank_cv": 0.792153,
+      "distinct_targets_per_token": 7.631413
+    },
+    "on": {
+      "rank_min": 32768,
+      "rank_max": 32768,
+      "cross_rows": 1836334,
+      "busiest_node_pair": 34185,
+      "busiest_cross_rank_pair": 746,
+      "cross_rank_cv": 0.152909,
+      "distinct_targets_per_token": 7.753338
+    }
+  }
+}
