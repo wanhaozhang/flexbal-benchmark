@@ -24,3 +24,8 @@ __pycache__/
 /extensions/
 /traces/
 /calibrated/
+
+/vlm15/out/
+/vlm15/staged/
+vlm15.local.json
+/vlm15/*.zip

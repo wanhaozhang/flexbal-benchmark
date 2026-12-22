@@ -1,5 +1,9 @@
 # FlexBal Benchmark · 200B · EP32 / EP64
 
+## EP32 · VLM15-S18
+
+[整网角色回放与上机说明](vlm15/README.md) · 单帧 200B，针对 flexbal_train 的 FP32 dW。按一次整网采集逐卡匹配副本数与归主角色，Top8 为合成输入。独立于 P50-corr。
+
 ## EP64 · 8 机 64 卡
 
 **[生成与上机指南](ep64/README.md)** · [路由生成器](ep64/generate.py) · [两帧 CPU 参考](ep64/frozen.json)
