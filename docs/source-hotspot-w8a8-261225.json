@@ -1,0 +1,2923 @@
+{
+  "date": "2026-12-25",
+  "deep_ep": {
+    "branch": "feature/megamoe-flexbal-w8a8",
+    "build_mode": "flexbal_train",
+    "build_note": "Built clean from 7938f7c on lab1-3 /data/w8a8-hotspot-261225 with CANN 9.2.1; raw build env hits CANN stdout pollution of the inline CMake torch probe because 7938f7c lacks scripts/probe_torch.py; matched prior working build env (CANN site-packages in PYTHONPATH, ASCEND_PROCESS_LOG_PATH, HOME=/tmp, no driver mount) without modifying source.",
+    "build_torch": "2.10.0+cpu",
+    "build_torch_npu": "2.10.0.post7",
+    "commit": "7938f7cc8c84403e25505b66da6b00aa8521fbf1",
+    "extension_protocol": {
+      "api_protocol": 16,
+      "max_balance_ep_ranks": null,
+      "w8a8_balance_protocol": 5
+    },
+    "native_payload": {
+      "deep_ep/_C.cpython-312-aarch64-linux-gnu.so": "21288c818bcc65d76c378b3e474af3c20f1deac1cb7867eda024a0d5338e2ac6",
+      "deep_ep_experimental/megamoe/_C.cpython-312-aarch64-linux-gnu.so": "9964ec964d024ad848c8b3b357368d3b80756b5533d0e6eede77e6d1e364adc7",
+      "deep_ep_experimental/megamoe/libmegamoe_kernel.so": "252460eb2f0c014898b5aa350da6164f7213ee9f11bc5e9960a10885e4aeb08c"
+    },
+    "native_proof_sha256": "8a01640d561dc8b1bb07d917053fa0250f948e4a08d36618432fe1c7c593ac90",
+    "repository": "https://github.com/wanhaozhang/DeepEP",
+    "timer": false,
+    "tree": "7bd6fa66ddb17b357aefd4cb7da05d335977e2dd",
+    "udma": true,
+    "wheel": "ascend_deepep-0.1.0.dev5-cp312-cp312-linux_aarch64.whl",
+    "wheel_sha256": "c1f4853000d686cfb6eeb10b733db77933c2b1be5e02acbfa33f0ca0938a35d7"
+  },
+  "deltas_hotspot_vs_p50": {
+    "4k": {
+      "event_ms:backward": {
+        "mfu_pp": -1.027881129174375,
+        "p50_ms": 0.1362760066986084,
+        "pct": 2.0853301924514933
+      },
+      "event_ms:complete": {
+        "mfu_pp": -0.617506168805626,
+        "p50_ms": 0.14139330387115479,
+        "pct": 1.339338927943479
+      },
+      "event_ms:forward": {
+        "mfu_pp": -0.14130652441772895,
+        "p50_ms": 0.01396632194519043,
+        "pct": 0.3470575263890862
+      },
+      "kernel_ms:backward": {
+        "mfu_pp": -0.2861653687195087,
+        "p50_ms": 0.016017374999999667,
+        "pct": 0.37404766193719885
+      },
+      "kernel_ms:complete": {
+        "mfu_pp": -0.08390880658627964,
+        "p50_ms": 0.006623937499998789,
+        "pct": 0.10620837842733855
+      },
+      "kernel_ms:forward": {
+        "mfu_pp": 0.4248178457484215,
+        "p50_ms": -0.00989743750000005,
+        "pct": -0.5044192707470676
+      },
+      "wall_ms:backward": {
+        "mfu_pp": -1.2545229819272805,
+        "p50_ms": 0.17147697508335114,
+        "pct": 2.5906462638605134
+      },
+      "wall_ms:complete": {
+        "mfu_pp": -0.7681245748177759,
+        "p50_ms": 0.18491054652258754,
+        "pct": 1.7113854798824466
+      },
+      "wall_ms:forward": {
+        "mfu_pp": -0.15689367394043074,
+        "p50_ms": 0.01692946534603834,
+        "pct": 0.40273941342278236
+      }
+    },
+    "8k": {
+      "event_ms:backward": {
+        "mfu_pp": -1.5809682473362159,
+        "p50_ms": 0.26133012771606445,
+        "pct": 2.5380244737230746
+      },
+      "event_ms:complete": {
+        "mfu_pp": -1.5137073887937404,
+        "p50_ms": 0.41259121894836426,
+        "pct": 2.5479793171925516
+      },
+      "event_ms:forward": {
+        "mfu_pp": -1.3015529103568184,
+        "p50_ms": 0.14196991920471191,
+        "pct": 2.39876921202789
+      },
+      "kernel_ms:backward": {
+        "mfu_pp": -1.660283365626924,
+        "p50_ms": 0.18548381249999935,
+        "pct": 2.187459062181134
+      },
+      "kernel_ms:complete": {
+        "mfu_pp": -1.710037219011511,
+        "p50_ms": 0.264436749999998,
+        "pct": 2.1640340630872945
+      },
+      "kernel_ms:forward": {
+        "mfu_pp": -1.442909079262023,
+        "p50_ms": 0.0636666874999996,
+        "pct": 1.6854545425364773
+      },
+      "wall_ms:backward": {
+        "mfu_pp": -1.4447531931014197,
+        "p50_ms": 0.24244707310572267,
+        "pct": 2.334605925850628
+      },
+      "wall_ms:complete": {
+        "mfu_pp": -1.2901522480960281,
+        "p50_ms": 0.3615680034272373,
+        "pct": 2.198308914522734
+      },
+      "wall_ms:forward": {
+        "mfu_pp": -1.203874205649278,
+        "p50_ms": 0.13865402434021235,
+        "pct": 2.2785634166247553
+      }
+    }
+  },
+  "environment": {
+    "cann": "9.2.1",
+    "container_label": "w8a8.hotspot-261225",
+    "devices_per_node": 8,
+    "ep": 32,
+    "image": "sha256:1212c4c4eac476d7f39ed294ce5e7554489e246a792534089c6a6aa8e054af0f",
+    "nodes": [
+      "lab11-3",
+      "lab11-5",
+      "lab11-7",
+      "lab11-8"
+    ],
+    "note": "lab12 was occupied by Item 23 megamoe256 stress containers and external jobs; lab11-3/5/7/8 passed full idle gate (8/8 OK, 0 NPU PIDs, 0 fuser, no udevice marks, 8/8 link UP).",
+    "ranks": 32,
+    "torch": "2.10.0+cpu",
+    "torch_npu": "2.10.0.post7"
+  },
+  "flexbal_benchmark": {
+    "audited_commit": "e7343b6a40bb96536762e7f5901f0bdedae2d30c",
+    "fix_branch": "fix/source-hotspot-261225",
+    "fix_commit": "1e16608118ff40459caaac88cb2051138d94cdfc",
+    "main_commit": "0a726aec248bc151089602a7f57fdea2d2dbf58",
+    "repository": "https://github.com/wanhaozhang/flexbal-benchmark"
+  },
+  "protocol": {
+    "activation_clamp": "10",
+    "capacity": {
+      "4096": 37888,
+      "8192": 75520
+    },
+    "flexbal_proportional": true,
+    "ideal_fwd_ms": {
+      "4096": 1.644167168,
+      "8192": 3.288334336
+    },
+    "kernel_profiler": "torch_npu.profiler device",
+    "loops": 30,
+    "master": "bf16",
+    "mfu_formula": "mfu_pct = 100 * ideal_fwd_ms * (1 forward / 2 backward / 3 paired) / rank_max_P50_or_P95_ms; includes 8 routed + 1 shared expert",
+    "model": {
+      "experts": 256,
+      "experts_per_rank": 8,
+      "ffn": 1792,
+      "hidden": 3584,
+      "shared_expert": 1,
+      "topk": 8
+    },
+    "peak_tflops_per_card": 864.0,
+    "planner": "device",
+    "routed_save": "bf16",
+    "routed_scaling_factor": 2.5,
+    "save_dispatched_x": false,
+    "shared_backward": "fused",
+    "shared_precision": "mxfp8",
+    "shared_save": "bf16",
+    "timer": "OFF",
+    "topk_weight_dtype": "fp32",
+    "topk_weight_values": "full",
+    "train_mode": "flexbal_train",
+    "transports": {
+      "backward_combine": "udma",
+      "backward_dispatch": "udma",
+      "backward_redispatch": "udma",
+      "forward_combine": "udma",
+      "forward_dispatch": "udma"
+    },
+    "warmup": 5,
+    "weight_grad_dtype": "fp32",
+    "weight_quant": "2d"
+  },
+  "route_provenance": {
+    "hotspot_4k": {
+      "file": "source_hotspot.py --input dev_p50_corr.npy --hot-experts 0..7 --seed 20261224",
+      "hot_experts": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "seed": 20261224,
+      "sha256": "3b41e3171b1eed7638f2e36293626e469dda9c13c09a039d2f4373a41bf0e9c1"
+    },
+    "hotspot_8k": {
+      "file": "source_hotspot.py --input p50_8k.npy --hot-experts 0..7 --seed 20261224",
+      "hot_experts": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "seed": 20261224,
+      "sha256": "c4e6032d92426bda0fba5a6fbc64da0b76705c5738403a48da9f9a2156a77480"
+    },
+    "p50_4k": {
+      "capacity": 37888,
+      "dtype": "int32",
+      "file": "/mnt/share/z00956592/bf16-w8a8-sync-1224/routes/dev_p50_corr.npy",
+      "sha256": "6f80711cf8074b2adf8fdda56ec79b68b2e8196e14bfd50ec0fbac214208e1a8",
+      "shape": [
+        32,
+        4096,
+        8
+      ]
+    },
+    "p50_8k": {
+      "capacity": 75520,
+      "dtype": "int32",
+      "file": "p50_8k.npz (extracted routes -> p50_8k.npy)",
+      "npy_sha256": "62ab5610b855245f23acf4834092c71eb61dc37df11055997e5f37f780764932",
+      "npz_sha256": "b184fea841603fc818445eed8bd2000c200f467b32870d810206b3d932d13666",
+      "provenance": "flexbal-benchmark has no 8K p50 route; found frozen 8K route in /mnt/share/z00956592/lab12-dy-handoff-1224/payloads/flexbal/routes/p50_8k.npz; verified it is exactly 2x repetition of dev_p50_corr.npy along the token axis (p50_8k[:, :4096] == p50_8k[:, 4096:] == dev_p50_corr), matching DeepEP commit a414954 'EP32 repeated P50-corr 8K'. Clearly marked as repeated 8K P50, not an independent real 8K P50 trace.",
+      "shape": [
+        32,
+        8192,
+        8
+      ]
+    }
+  },
+  "runs": {
+    "hotspot_4k": {
+      "nodes": [
+        "lab11-3",
+        "lab11-5",
+        "lab11-7",
+        "lab11-8"
+      ],
+      "passed": true,
+      "run_name": "1225-024955-hotspot_4k-afc6b1"
+    },
+    "hotspot_8k": {
+      "nodes": [
+        "lab11-3",
+        "lab11-5",
+        "lab11-7",
+        "lab11-8"
+      ],
+      "passed": true,
+      "run_name": "1225-025737-hotspot_8k-bd0f06"
+    },
+    "p50_4k": {
+      "nodes": [
+        "lab11-3",
+        "lab11-5",
+        "lab11-7",
+        "lab11-8"
+      ],
+      "passed": true,
+      "run_name": "1225-024320-p50_4k-783f1b"
+    },
+    "p50_8k": {
+      "nodes": [
+        "lab11-3",
+        "lab11-5",
+        "lab11-7",
+        "lab11-8"
+      ],
+      "passed": true,
+      "run_name": "1225-025339-p50_8k-ac1826"
+    }
+  },
+  "scenarios": {
+    "hotspot_4k": {
+      "accuracy": {
+        "all_bitwise": true,
+        "bitwise_matched": 256,
+        "bitwise_total": 256,
+        "dw_rtol": 0.02,
+        "fixed_owner_entries": 512,
+        "fixed_owner_ok": true,
+        "max_rrmse": 0.0,
+        "outputs_finite_all": true,
+        "placement_consistent": true,
+        "weight_grad_dtypes": {
+          "dw1": "torch.float32",
+          "dw2": "torch.float32",
+          "shared_dw1": "torch.float32",
+          "shared_dw2": "torch.float32"
+        }
+      },
+      "commit": "7938f7cc8c84403e25505b66da6b00aa8521fbf1",
+      "config": {
+        "capacity": 37888,
+        "cooldown_ms": 2,
+        "experts": 256,
+        "ffn": 1792,
+        "hidden": 3584,
+        "loops": 30,
+        "master_layout": "canonical",
+        "oracle": {
+          "copies": 28,
+          "identity": false,
+          "peak": 32928
+        },
+        "route": "hotspot_4k",
+        "route_array_sha256": "d913eece2e6419200f7d16fdbfcbc6486718bbe9729d9b98d21283ec4c223ecc",
+        "route_file_sha256": "3b41e3171b1eed7638f2e36293626e469dda9c13c09a039d2f4373a41bf0e9c1",
+        "routed_save": "bf16",
+        "routed_weight_layout": "canonical",
+        "seed": 20260825,
+        "seq": 4096,
+        "shared_save": "bf16",
+        "topk": 8,
+        "warmup": 5
+      },
+      "flops_fwd_per_card": 1420560433152,
+      "guard": {
+        "all_bitwise": true,
+        "all_passed": true,
+        "bitwise_matched": 256,
+        "bitwise_total": 256,
+        "fixed_owner_entries": 512,
+        "fixed_owner_ok": true,
+        "placement_consistent": true,
+        "rank_failures": {}
+      },
+      "ideal_fwd_ms": 1.644167168,
+      "metrics": {
+        "event_ms": {
+          "backward": {
+            "max": 6.915557861328125,
+            "mean": 6.683953603108724,
+            "mfu_pct": 49.29104910556193,
+            "mfu_pct_p95": 47.61599951304405,
+            "min": 6.49723482131958,
+            "p50": 6.671260595321655,
+            "p95": 6.905944156646728,
+            "tflops": 425.874664272055
+          },
+          "complete": {
+            "max": 11.104303359985352,
+            "mean": 10.72847549120585,
+            "mfu_pct": 46.1052953753677,
+            "mfu_pct_p95": 44.966496741544994,
+            "min": 10.52005386352539,
+            "p50": 10.69834053516388,
+            "p95": 10.969281268119811,
+            "tflops": 398.3497520431769
+          },
+          "forward": {
+            "max": 4.516109943389893,
+            "mean": 4.06251814365387,
+            "mfu_pct": 40.71559141446541,
+            "mfu_pct_p95": 38.800891974121,
+            "min": 3.956528902053833,
+            "p50": 4.038175821304321,
+            "p95": 4.23744683265686,
+            "tflops": 351.78270982098104
+          }
+        },
+        "kernel_ms": {
+          "backward": {
+            "max": 4.419183875,
+            "mean": 4.3121555958333335,
+            "mfu_pct": 76.5050547936752,
+            "mfu_pct_p95": 74.8340311474229,
+            "min": 4.260122125,
+            "p50": 4.29819225,
+            "p95": 4.39416971875,
+            "tflops": 661.0036734173535
+          },
+          "complete": {
+            "max": 6.35974075,
+            "mean": 6.255711804166665,
+            "mfu_pct": 79.00394284212635,
+            "mfu_pct_p95": 77.92034415158349,
+            "min": 6.19884725,
+            "p50": 6.2433611875,
+            "p95": 6.3301844437499994,
+            "tflops": 682.5940661559715
+          },
+          "forward": {
+            "max": 1.973261,
+            "mean": 1.9523755583333335,
+            "mfu_pct": 84.21919430620369,
+            "mfu_pct_p95": 83.47157760649738,
+            "min": 1.93584575,
+            "p50": 1.9522475625,
+            "p95": 1.96973295,
+            "tflops": 727.6538388055998
+          }
+        },
+        "wall_ms": {
+          "backward": {
+            "max": 7.011527079157531,
+            "mean": 6.796789087820798,
+            "mfu_pct": 48.425097607028114,
+            "mfu_pct_p95": 46.93562893565858,
+            "min": 6.57591107301414,
+            "p50": 6.790557992644608,
+            "p95": 7.0060515019577,
+            "tflops": 418.3928433247229
+          },
+          "complete": {
+            "max": 11.448809877038002,
+            "mean": 11.011905731478086,
+            "mfu_pct": 44.8832004155217,
+            "mfu_pct_p95": 43.883658058142835,
+            "min": 10.754746035672724,
+            "p50": 10.989638569299132,
+            "p95": 11.239950638264418,
+            "tflops": 387.7908515901074
+          },
+          "forward": {
+            "max": 4.712984897196293,
+            "mean": 4.245182829132925,
+            "mfu_pct": 38.95662274695893,
+            "mfu_pct_p95": 37.13100411723338,
+            "min": 4.134441027417779,
+            "p50": 4.220507456921041,
+            "p95": 4.428016982274129,
+            "tflops": 336.58522053372513
+          }
+        }
+      },
+      "passed": true,
+      "plan": {
+        "backward_mask": 15,
+        "backward_transport_flags": 2732815,
+        "capacity": 37888,
+        "flexbal_receive_counts": [
+          32801,
+          32768,
+          32768,
+          32768,
+          32768,
+          32768,
+          32768,
+          32768,
+          32768,
+          32768,
+          32708,
+          32768,
+          32768,
+          32816,
+          32768,
+          32768,
+          32768,
+          32768,
+          32768,
+          32768,
+          32751,
+          32768,
+          32768,
+          32768,
+          32768,
+          32928,
+          32768,
+          32768,
+          32604,
+          32768,
+          32768,
+          32768
+        ],
+        "forward_mask": 31,
+        "forward_transport_flags": 15607,
+        "gaps_below_2ms": 0,
+        "min_kernel_gap_us": 5812.8095,
+        "physical_slot_counts": [
+          3000,
+          1583,
+          6101,
+          2385,
+          5424,
+          7773,
+          4235,
+          2300,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "plan_digest": "acb0af574c527a083872eee115c94370e0c6217d4e371fdfcd63ea426541decb",
+        "plan_identity": false,
+        "plan_min_receive_rows": 32604,
+        "plan_peak_receive_rows": 32928,
+        "registered_weight_phases": {
+          "backward": 4,
+          "forward": 4
+        },
+        "replica_copies": [
+          [
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            45,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            210,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            170,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            134,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            145,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            152,
+            153,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            109,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            56,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            163,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            164,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            145,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            134,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            128,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            178,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            84,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            174,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            163,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            205,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            157,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            110,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            200,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            109,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            77,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            82,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            163,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            154,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            0,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ]
+        ],
+        "replica_count_device": 28,
+        "symmetric_window_bytes": 1174405120
+      },
+      "result_dir": "1225-024955-hotspot_4k-afc6b1",
+      "route_skew": {
+        "capacity": 37888,
+        "cross_node_fraction": 0.7277812957763672,
+        "cross_node_rows": 763134,
+        "hot_expert_entries_by_source_rank": [
+          4592,
+          4536,
+          4559,
+          4572,
+          4593,
+          4539,
+          4587,
+          4548,
+          1272,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "hot_expert_entries_mean": 1181.1875,
+        "hot_expert_entries_peak": 4593,
+        "hot_experts": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "hot_rows_by_source_rank": [
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          1140,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "hot_rows_mean": 1059.625,
+        "hot_rows_median": 0.0,
+        "hot_rows_peak": 4096,
+        "hot_rows_peak_over_mean": 3.8655184617199483,
+        "max_cross_node_egress_rows": 195417,
+        "max_cross_node_ingress_rows": 195413,
+        "max_remote_peer_rows": 4004,
+        "oracle_execution_peak_rows": 32928,
+        "oracle_identity": false,
+        "oracle_peak_receive_rows": 32928,
+        "oracle_replica_copies": 28,
+        "peer_rows_max": 4004,
+        "peer_rows_max_over_mean": 3.91015625,
+        "peer_rows_mean": 1024.0,
+        "route_file_sha256": "3b41e3171b1eed7638f2e36293626e469dda9c13c09a039d2f4373a41bf0e9c1",
+        "rows_per_source_rank": 32768,
+        "seq": 4096,
+        "tokens_per_rank": 4096,
+        "total_rows": 1048576
+      },
+      "run_name": "1225-024955-hotspot_4k-afc6b1",
+      "scenario": "hotspot_4k",
+      "wheel_sha256": "c1f4853000d686cfb6eeb10b733db77933c2b1be5e02acbfa33f0ca0938a35d7"
+    },
+    "hotspot_8k": {
+      "accuracy": {
+        "all_bitwise": true,
+        "bitwise_matched": 256,
+        "bitwise_total": 256,
+        "dw_rtol": 0.02,
+        "fixed_owner_entries": 512,
+        "fixed_owner_ok": true,
+        "max_rrmse": 0.0,
+        "outputs_finite_all": true,
+        "placement_consistent": true,
+        "weight_grad_dtypes": {
+          "dw1": "torch.float32",
+          "dw2": "torch.float32",
+          "shared_dw1": "torch.float32",
+          "shared_dw2": "torch.float32"
+        }
+      },
+      "commit": "7938f7cc8c84403e25505b66da6b00aa8521fbf1",
+      "config": {
+        "capacity": 75520,
+        "cooldown_ms": 2,
+        "experts": 256,
+        "ffn": 1792,
+        "hidden": 3584,
+        "loops": 30,
+        "master_layout": "canonical",
+        "oracle": {
+          "copies": 33,
+          "identity": false,
+          "peak": 65536
+        },
+        "route": "hotspot_8k",
+        "route_array_sha256": "7035b44ff7c7388aa349d529f8a5190903ec627d12cb0c8e3eb7483f529567b4",
+        "route_file_sha256": "c4e6032d92426bda0fba5a6fbc64da0b76705c5738403a48da9f9a2156a77480",
+        "routed_save": "bf16",
+        "routed_weight_layout": "canonical",
+        "seed": 20260825,
+        "seq": 8192,
+        "shared_save": "bf16",
+        "topk": 8,
+        "warmup": 5
+      },
+      "flops_fwd_per_card": 2841120866304,
+      "guard": {
+        "all_bitwise": true,
+        "all_passed": true,
+        "bitwise_matched": 256,
+        "bitwise_total": 256,
+        "fixed_owner_entries": 512,
+        "fixed_owner_ok": true,
+        "placement_consistent": true,
+        "rank_failures": {}
+      },
+      "ideal_fwd_ms": 3.288334336,
+      "metrics": {
+        "event_ms": {
+          "backward": {
+            "max": 10.969245910644531,
+            "mean": 10.587570190429688,
+            "mfu_pct": 62.291292448297924,
+            "mfu_pct_p95": 60.66461800746077,
+            "min": 10.391545295715332,
+            "p50": 10.557926177978516,
+            "p95": 10.841028738021851,
+            "tflops": 538.196766753294
+          },
+          "complete": {
+            "max": 16.93841791152954,
+            "mean": 16.635910813013712,
+            "mfu_pct": 59.40815055208516,
+            "mfu_pct_p95": 58.35663464854159,
+            "min": 16.4171142578125,
+            "p50": 16.605470657348633,
+            "p95": 16.90468113422394,
+            "tflops": 513.2864207700156
+          },
+          "forward": {
+            "max": 6.347006797790527,
+            "mean": 6.07536727587382,
+            "mfu_pct": 54.25919691776014,
+            "mfu_pct_p95": 52.923025102862944,
+            "min": 5.948241233825684,
+            "p50": 6.060418367385864,
+            "p95": 6.213428521156311,
+            "tflops": 468.79946136944756
+          }
+        },
+        "kernel_ms": {
+          "backward": {
+            "max": 8.799760375,
+            "mean": 8.62914145,
+            "mfu_pct": 75.90008856995217,
+            "mfu_pct_p95": 74.74549851126135,
+            "min": 8.159782875,
+            "p50": 8.6649025,
+            "p95": 8.798748825,
+            "tflops": 655.7767652443868
+          },
+          "complete": {
+            "max": 12.607683,
+            "mean": 12.440730066666667,
+            "mfu_pct": 79.02080878393923,
+            "mfu_pct_p95": 78.26596121778411,
+            "min": 12.008708375,
+            "p50": 12.48405725,
+            "p95": 12.604461575,
+            "tflops": 682.7397878932347
+          },
+          "forward": {
+            "max": 3.8838139999999997,
+            "mean": 3.8417689125,
+            "mfu_pct": 85.60949244531716,
+            "mfu_pct_p95": 85.17843900114812,
+            "min": 3.823912875,
+            "p50": 3.8410861249999995,
+            "p95": 3.8605243,
+            "tflops": 739.6660147275403
+          }
+        },
+        "wall_ms": {
+          "backward": {
+            "max": 11.04146905709058,
+            "mean": 10.662950439533839,
+            "mfu_pct": 61.884242522644215,
+            "mfu_pct_p95": 60.23236805162465,
+            "min": 10.47089695930481,
+            "p50": 10.627372015733272,
+            "p95": 10.918828006833792,
+            "tflops": 534.679855395646
+          },
+          "complete": {
+            "max": 17.154610017314553,
+            "mean": 16.83831554061423,
+            "mfu_pct": 58.688396320138075,
+            "mfu_pct_p95": 57.69556621229847,
+            "min": 16.618533991277218,
+            "p50": 16.809120075777173,
+            "p95": 17.09837281377986,
+            "tflops": 507.06774420599294
+          },
+          "forward": {
+            "max": 6.496633985079825,
+            "mean": 6.2407336935090525,
+            "mfu_pct": 52.83479041511958,
+            "mfu_pct_p95": 51.66799126288031,
+            "min": 6.12350890878588,
+            "p50": 6.2238050159066916,
+            "p95": 6.364354904508218,
+            "tflops": 456.4925891866331
+          }
+        }
+      },
+      "passed": true,
+      "plan": {
+        "backward_mask": 15,
+        "backward_transport_flags": 2732815,
+        "capacity": 75520,
+        "flexbal_receive_counts": [
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536
+        ],
+        "forward_mask": 31,
+        "forward_transport_flags": 15607,
+        "gaps_below_2ms": 0,
+        "min_kernel_gap_us": 5659.410125,
+        "physical_slot_counts": [
+          6000,
+          3166,
+          12202,
+          4770,
+          10848,
+          15480,
+          8470,
+          4600,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "plan_digest": "8aef74bf99f8ab857f419d9278a30163ec44211a6cda5413f842e41561839d6a",
+        "plan_identity": false,
+        "plan_min_receive_rows": 65536,
+        "plan_peak_receive_rows": 65536,
+        "registered_weight_phases": {
+          "backward": 4,
+          "forward": 4
+        },
+        "replica_copies": [
+          [
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            45,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            210,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            170,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            134,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            145,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            152,
+            153,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            109,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            56,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            163,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            205,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            164,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            145,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            5,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            134,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            128,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            178,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            84,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            174,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            163,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            5,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            205,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            157,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            110,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            200,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            109,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            109,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            77,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            82,
+            84,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            163,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            154,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            0,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ]
+        ],
+        "replica_count_device": 33,
+        "symmetric_window_bytes": 1728053248
+      },
+      "result_dir": "1225-025737-hotspot_8k-bd0f06",
+      "route_skew": {
+        "capacity": 75520,
+        "cross_node_fraction": 0.727849006652832,
+        "cross_node_rows": 1526410,
+        "hot_expert_entries_by_source_rank": [
+          9106,
+          9159,
+          9132,
+          9132,
+          9112,
+          9135,
+          9168,
+          9126,
+          2526,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "hot_expert_entries_mean": 2362.375,
+        "hot_expert_entries_peak": 9168,
+        "hot_experts": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "hot_rows_by_source_rank": [
+          8192,
+          8192,
+          8192,
+          8192,
+          8192,
+          8192,
+          8192,
+          8192,
+          2280,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "hot_rows_mean": 2119.25,
+        "hot_rows_median": 0.0,
+        "hot_rows_peak": 8192,
+        "hot_rows_peak_over_mean": 3.8655184617199483,
+        "max_cross_node_egress_rows": 391011,
+        "max_cross_node_ingress_rows": 391011,
+        "max_remote_peer_rows": 7954,
+        "oracle_execution_peak_rows": 65536,
+        "oracle_identity": false,
+        "oracle_peak_receive_rows": 65536,
+        "oracle_replica_copies": 33,
+        "peer_rows_max": 7954,
+        "peer_rows_max_over_mean": 3.8837890625,
+        "peer_rows_mean": 2048.0,
+        "route_file_sha256": "c4e6032d92426bda0fba5a6fbc64da0b76705c5738403a48da9f9a2156a77480",
+        "rows_per_source_rank": 65536,
+        "seq": 8192,
+        "tokens_per_rank": 8192,
+        "total_rows": 2097152
+      },
+      "run_name": "1225-025737-hotspot_8k-bd0f06",
+      "scenario": "hotspot_8k",
+      "wheel_sha256": "c1f4853000d686cfb6eeb10b733db77933c2b1be5e02acbfa33f0ca0938a35d7"
+    },
+    "p50_4k": {
+      "accuracy": {
+        "all_bitwise": true,
+        "bitwise_matched": 256,
+        "bitwise_total": 256,
+        "dw_rtol": 0.02,
+        "fixed_owner_entries": 512,
+        "fixed_owner_ok": true,
+        "max_rrmse": 0.0,
+        "outputs_finite_all": true,
+        "placement_consistent": true,
+        "weight_grad_dtypes": {
+          "dw1": "torch.float32",
+          "dw2": "torch.float32",
+          "shared_dw1": "torch.float32",
+          "shared_dw2": "torch.float32"
+        }
+      },
+      "commit": "7938f7cc8c84403e25505b66da6b00aa8521fbf1",
+      "config": {
+        "capacity": 37888,
+        "cooldown_ms": 2,
+        "experts": 256,
+        "ffn": 1792,
+        "hidden": 3584,
+        "loops": 30,
+        "master_layout": "canonical",
+        "oracle": {
+          "copies": 28,
+          "identity": false,
+          "peak": 32928
+        },
+        "route": "p50_4k",
+        "route_array_sha256": "69fa40394dd15a378d7e96d666d0cfe9c7eb03395271876668e771f16e290d33",
+        "route_file_sha256": "6f80711cf8074b2adf8fdda56ec79b68b2e8196e14bfd50ec0fbac214208e1a8",
+        "routed_save": "bf16",
+        "routed_weight_layout": "canonical",
+        "seed": 20260825,
+        "seq": 4096,
+        "shared_save": "bf16",
+        "topk": 8,
+        "warmup": 5
+      },
+      "flops_fwd_per_card": 1420560433152,
+      "guard": {
+        "all_bitwise": true,
+        "all_passed": true,
+        "bitwise_matched": 256,
+        "bitwise_total": 256,
+        "fixed_owner_entries": 512,
+        "fixed_owner_ok": true,
+        "placement_consistent": true,
+        "rank_failures": {}
+      },
+      "ideal_fwd_ms": 1.644167168,
+      "metrics": {
+        "event_ms": {
+          "backward": {
+            "max": 6.6570658683776855,
+            "mean": 6.536044104894002,
+            "mfu_pct": 50.31893023473631,
+            "mfu_pct_p95": 49.5250254364491,
+            "min": 6.422906875610352,
+            "p50": 6.534984588623047,
+            "p95": 6.639742851257324,
+            "tflops": 434.75555722812163
+          },
+          "complete": {
+            "max": 10.739798069000244,
+            "mean": 10.556656002998352,
+            "mfu_pct": 46.72280154417333,
+            "mfu_pct_p95": 46.19395429209079,
+            "min": 10.443741083145142,
+            "p50": 10.556947231292725,
+            "p95": 10.677807474136353,
+            "tflops": 403.6850053416575
+          },
+          "forward": {
+            "max": 4.121068954467773,
+            "mean": 4.027081243197123,
+            "mfu_pct": 40.85689793888314,
+            "mfu_pct_p95": 40.11215364298851,
+            "min": 3.9435629844665527,
+            "p50": 4.024209499359131,
+            "p95": 4.098925185203552,
+            "tflops": 353.00359819195023
+          }
+        },
+        "kernel_ms": {
+          "backward": {
+            "max": 4.411159875,
+            "mean": 4.2904197125,
+            "mfu_pct": 76.79122016239471,
+            "mfu_pct_p95": 75.4147274348054,
+            "min": 4.238945125,
+            "p50": 4.282174875,
+            "p95": 4.360334443749999,
+            "tflops": 663.4761422030901
+          },
+          "complete": {
+            "max": 6.34358775,
+            "mean": 6.244716625,
+            "mfu_pct": 79.08785164871263,
+            "mfu_pct_p95": 78.15456953481878,
+            "min": 6.1969769999999995,
+            "p50": 6.236737250000001,
+            "p95": 6.31121319375,
+            "tflops": 683.3190382448771
+          },
+          "forward": {
+            "max": 1.973699875,
+            "mean": 1.960739854166667,
+            "mfu_pct": 83.79437646045527,
+            "mfu_pct_p95": 83.39184715564825,
+            "min": 1.934877875,
+            "p50": 1.962145,
+            "p95": 1.9716162,
+            "tflops": 723.9834126183333
+          }
+        },
+        "wall_ms": {
+          "backward": {
+            "max": 6.732611102052033,
+            "mean": 6.627069704700261,
+            "mfu_pct": 49.679620588955395,
+            "mfu_pct_p95": 48.976919536010286,
+            "min": 6.505663972347975,
+            "p50": 6.619081017561257,
+            "p95": 6.714048917638138,
+            "tflops": 429.23192188857456
+          },
+          "complete": {
+            "max": 11.002581100910902,
+            "mean": 10.809861872500429,
+            "mfu_pct": 45.651324990339475,
+            "mfu_pct_p95": 45.13086198841238,
+            "min": 10.689169983379543,
+            "p50": 10.804728022776544,
+            "p95": 10.929331474471837,
+            "tflops": 394.427447916533
+          },
+          "forward": {
+            "max": 4.301822977140546,
+            "mean": 4.207395498330395,
+            "mfu_pct": 39.11351642089936,
+            "mfu_pct_p95": 38.33759870497372,
+            "min": 4.108574008569121,
+            "p50": 4.203577991575003,
+            "p95": 4.28865454159677,
+            "tflops": 337.94078187657044
+          }
+        }
+      },
+      "passed": true,
+      "plan": {
+        "backward_mask": 15,
+        "backward_transport_flags": 2732815,
+        "capacity": 37888,
+        "flexbal_receive_counts": [
+          32801,
+          32768,
+          32768,
+          32768,
+          32768,
+          32768,
+          32768,
+          32768,
+          32768,
+          32768,
+          32708,
+          32768,
+          32768,
+          32816,
+          32768,
+          32768,
+          32768,
+          32768,
+          32768,
+          32768,
+          32751,
+          32768,
+          32768,
+          32768,
+          32768,
+          32928,
+          32768,
+          32768,
+          32604,
+          32768,
+          32768,
+          32768
+        ],
+        "forward_mask": 31,
+        "forward_transport_flags": 15607,
+        "gaps_below_2ms": 0,
+        "min_kernel_gap_us": 5653.116625,
+        "physical_slot_counts": [
+          3000,
+          1583,
+          6101,
+          2385,
+          5424,
+          7773,
+          4235,
+          2300,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "plan_digest": "21e0458cb21c95f704ae148d30eaed3f7ef80c9c5331a435713f5553139cd3c0",
+        "plan_identity": false,
+        "plan_min_receive_rows": 32604,
+        "plan_peak_receive_rows": 32928,
+        "registered_weight_phases": {
+          "backward": 4,
+          "forward": 4
+        },
+        "replica_copies": [
+          [
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            45,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            210,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            170,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            134,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            145,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            152,
+            153,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            109,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            56,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            163,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            164,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            145,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            134,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            128,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            178,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            84,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            174,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            163,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            205,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            157,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            110,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            200,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            109,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            77,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            82,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            163,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            154,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            0,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ]
+        ],
+        "replica_count_device": 28,
+        "symmetric_window_bytes": 1174405120
+      },
+      "result_dir": "1225-024320-p50_4k-783f1b",
+      "route_skew": {
+        "capacity": 37888,
+        "cross_node_fraction": 0.7486991882324219,
+        "cross_node_rows": 785068,
+        "hot_expert_entries_by_source_rank": [
+          1303,
+          1191,
+          1303,
+          1188,
+          1100,
+          1277,
+          1314,
+          1189,
+          1429,
+          1207,
+          1382,
+          1086,
+          1011,
+          1087,
+          988,
+          1068,
+          1154,
+          1156,
+          1168,
+          1039,
+          1163,
+          1182,
+          1278,
+          1199,
+          1136,
+          1146,
+          1306,
+          1217,
+          1068,
+          1152,
+          1227,
+          1084
+        ],
+        "hot_expert_entries_mean": 1181.1875,
+        "hot_expert_entries_peak": 1429,
+        "hot_experts": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "hot_rows_by_source_rank": [
+          1160,
+          1064,
+          1155,
+          1068,
+          1002,
+          1127,
+          1154,
+          1068,
+          1266,
+          1092,
+          1217,
+          976,
+          926,
+          983,
+          883,
+          982,
+          1037,
+          1049,
+          1056,
+          947,
+          1041,
+          1062,
+          1162,
+          1073,
+          1026,
+          1036,
+          1154,
+          1098,
+          958,
+          1038,
+          1088,
+          960
+        ],
+        "hot_rows_mean": 1059.625,
+        "hot_rows_median": 1059.0,
+        "hot_rows_peak": 1266,
+        "hot_rows_peak_over_mean": 1.194762297982777,
+        "max_cross_node_egress_rows": 197273,
+        "max_cross_node_ingress_rows": 197256,
+        "max_remote_peer_rows": 1363,
+        "oracle_execution_peak_rows": 32928,
+        "oracle_identity": false,
+        "oracle_peak_receive_rows": 32928,
+        "oracle_replica_copies": 28,
+        "peer_rows_max": 1363,
+        "peer_rows_max_over_mean": 1.3310546875,
+        "peer_rows_mean": 1024.0,
+        "route_file_sha256": "6f80711cf8074b2adf8fdda56ec79b68b2e8196e14bfd50ec0fbac214208e1a8",
+        "rows_per_source_rank": 32768,
+        "seq": 4096,
+        "tokens_per_rank": 4096,
+        "total_rows": 1048576
+      },
+      "run_name": "1225-024320-p50_4k-783f1b",
+      "scenario": "p50_4k",
+      "wheel_sha256": "c1f4853000d686cfb6eeb10b733db77933c2b1be5e02acbfa33f0ca0938a35d7"
+    },
+    "p50_8k": {
+      "accuracy": {
+        "all_bitwise": true,
+        "bitwise_matched": 256,
+        "bitwise_total": 256,
+        "dw_rtol": 0.02,
+        "fixed_owner_entries": 512,
+        "fixed_owner_ok": true,
+        "max_rrmse": 0.0,
+        "outputs_finite_all": true,
+        "placement_consistent": true,
+        "weight_grad_dtypes": {
+          "dw1": "torch.float32",
+          "dw2": "torch.float32",
+          "shared_dw1": "torch.float32",
+          "shared_dw2": "torch.float32"
+        }
+      },
+      "commit": "7938f7cc8c84403e25505b66da6b00aa8521fbf1",
+      "config": {
+        "capacity": 75520,
+        "cooldown_ms": 2,
+        "experts": 256,
+        "ffn": 1792,
+        "hidden": 3584,
+        "loops": 30,
+        "master_layout": "canonical",
+        "oracle": {
+          "copies": 33,
+          "identity": false,
+          "peak": 65536
+        },
+        "route": "p50_8k",
+        "route_array_sha256": "cab655e4481b8fef77454b2c22f05e5aef412d5f25c0573f1b156eb8f5a9ebd2",
+        "route_file_sha256": "62ab5610b855245f23acf4834092c71eb61dc37df11055997e5f37f780764932",
+        "routed_save": "bf16",
+        "routed_weight_layout": "canonical",
+        "seed": 20260825,
+        "seq": 8192,
+        "shared_save": "bf16",
+        "topk": 8,
+        "warmup": 5
+      },
+      "flops_fwd_per_card": 2841120866304,
+      "guard": {
+        "all_bitwise": true,
+        "all_passed": true,
+        "bitwise_matched": 256,
+        "bitwise_total": 256,
+        "fixed_owner_entries": 512,
+        "fixed_owner_ok": true,
+        "placement_consistent": true,
+        "rank_failures": {}
+      },
+      "ideal_fwd_ms": 3.288334336,
+      "metrics": {
+        "event_ms": {
+          "backward": {
+            "max": 10.64084243774414,
+            "mean": 10.327416261037191,
+            "mfu_pct": 63.87226069563414,
+            "mfu_pct_p95": 62.30375034171472,
+            "min": 10.155088424682617,
+            "p50": 10.296596050262451,
+            "p95": 10.555815076828003,
+            "tflops": 551.8563324102789
+          },
+          "complete": {
+            "max": 16.563849449157715,
+            "mean": 16.225846497217812,
+            "mfu_pct": 60.9218579408789,
+            "mfu_pct_p95": 60.0406838026593,
+            "min": 15.992525100708008,
+            "p50": 16.19287943840027,
+            "p95": 16.430530738830566,
+            "tflops": 526.3648526091937
+          },
+          "forward": {
+            "max": 6.178614139556885,
+            "mean": 5.931583706537882,
+            "mfu_pct": 55.56074982811696,
+            "mfu_pct_p95": 54.22757672623998,
+            "min": 5.8035430908203125,
+            "p50": 5.918448448181152,
+            "p95": 6.063952207565308,
+            "tflops": 480.0448785149304
+          }
+        },
+        "kernel_ms": {
+          "backward": {
+            "max": 8.884943,
+            "mean": 8.523081629166668,
+            "mfu_pct": 77.5603719355791,
+            "mfu_pct_p95": 74.31957480829327,
+            "min": 8.2779975,
+            "p50": 8.4794186875,
+            "p95": 8.84917424375,
+            "tflops": 670.1216135234034
+          },
+          "complete": {
+            "max": 12.6346845,
+            "mean": 12.274369141666666,
+            "mfu_pct": 80.73084600295074,
+            "mfu_pct_p95": 78.41146439960342,
+            "min": 12.054243,
+            "p50": 12.219620500000001,
+            "p95": 12.581072275,
+            "tflops": 697.5145094654944
+          },
+          "forward": {
+            "max": 3.8937468749999997,
+            "mean": 3.780537208333334,
+            "mfu_pct": 87.05240152457918,
+            "mfu_pct_p95": 85.68849277046314,
+            "min": 3.7246637500000004,
+            "p50": 3.7774194375,
+            "p95": 3.8375448437500004,
+            "tflops": 752.132749172364
+          }
+        },
+        "wall_ms": {
+          "backward": {
+            "max": 10.71784005034715,
+            "mean": 10.41464483908688,
+            "mfu_pct": 63.328995715745634,
+            "mfu_pct_p95": 61.82626861387788,
+            "min": 10.244532953947783,
+            "p50": 10.38492494262755,
+            "p95": 10.637337202206254,
+            "tflops": 547.1625229840422
+          },
+          "complete": {
+            "max": 16.767208115197718,
+            "mean": 16.456801308474194,
+            "mfu_pct": 59.9785485682341,
+            "mfu_pct_p95": 59.25394559555695,
+            "min": 16.203841078095138,
+            "p50": 16.447552072349936,
+            "p95": 16.64868543157354,
+            "tflops": 518.2146596295427
+          },
+          "forward": {
+            "max": 6.332270102575421,
+            "mean": 6.102289670767884,
+            "mfu_pct": 54.038664620768856,
+            "mfu_pct_p95": 52.44465881464104,
+            "min": 5.961730959825218,
+            "p50": 6.085150991566479,
+            "p95": 6.270103401038796,
+            "tflops": 466.8940623234429
+          }
+        }
+      },
+      "passed": true,
+      "plan": {
+        "backward_mask": 15,
+        "backward_transport_flags": 2732815,
+        "capacity": 75520,
+        "flexbal_receive_counts": [
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536,
+          65536
+        ],
+        "forward_mask": 31,
+        "forward_transport_flags": 15607,
+        "gaps_below_2ms": 0,
+        "min_kernel_gap_us": 5572.597625,
+        "physical_slot_counts": [
+          6000,
+          3166,
+          12202,
+          4770,
+          10848,
+          15480,
+          8470,
+          4600,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "plan_digest": "7bc10a88a8726d2c0d5f52f278163b18607e428f4ab5df9e5b6e9f17a49a36de",
+        "plan_identity": false,
+        "plan_min_receive_rows": 65536,
+        "plan_peak_receive_rows": 65536,
+        "registered_weight_phases": {
+          "backward": 4,
+          "forward": 4
+        },
+        "replica_copies": [
+          [
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            45,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            210,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            170,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            134,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            145,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            152,
+            153,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            109,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            56,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            163,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            205,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            164,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            145,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            5,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            134,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            128,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            178,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            84,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            174,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            163,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            5,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            205,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            157,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            110,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            200,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            109,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            109,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            77,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            82,
+            84,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            163,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            154,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          [
+            0,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ]
+        ],
+        "replica_count_device": 33,
+        "symmetric_window_bytes": 1728053248
+      },
+      "result_dir": "1225-025339-p50_8k-ac1826",
+      "route_skew": {
+        "capacity": 75520,
+        "cross_node_fraction": 0.7487239837646484,
+        "cross_node_rows": 1570188,
+        "hot_expert_entries_by_source_rank": [
+          2606,
+          2382,
+          2606,
+          2376,
+          2200,
+          2554,
+          2628,
+          2378,
+          2858,
+          2414,
+          2764,
+          2172,
+          2022,
+          2174,
+          1976,
+          2136,
+          2308,
+          2312,
+          2336,
+          2078,
+          2326,
+          2364,
+          2556,
+          2398,
+          2272,
+          2292,
+          2612,
+          2434,
+          2136,
+          2304,
+          2454,
+          2168
+        ],
+        "hot_expert_entries_mean": 2362.375,
+        "hot_expert_entries_peak": 2858,
+        "hot_experts": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "hot_rows_by_source_rank": [
+          2320,
+          2128,
+          2310,
+          2136,
+          2004,
+          2254,
+          2308,
+          2136,
+          2532,
+          2184,
+          2434,
+          1952,
+          1852,
+          1966,
+          1766,
+          1964,
+          2074,
+          2098,
+          2112,
+          1894,
+          2082,
+          2124,
+          2324,
+          2146,
+          2052,
+          2072,
+          2308,
+          2196,
+          1916,
+          2076,
+          2176,
+          1920
+        ],
+        "hot_rows_mean": 2119.25,
+        "hot_rows_median": 2118.0,
+        "hot_rows_peak": 2532,
+        "hot_rows_peak_over_mean": 1.194762297982777,
+        "max_cross_node_egress_rows": 394540,
+        "max_cross_node_ingress_rows": 394540,
+        "max_remote_peer_rows": 2728,
+        "oracle_execution_peak_rows": 65536,
+        "oracle_identity": false,
+        "oracle_peak_receive_rows": 65536,
+        "oracle_replica_copies": 33,
+        "peer_rows_max": 2728,
+        "peer_rows_max_over_mean": 1.33203125,
+        "peer_rows_mean": 2048.0,
+        "route_file_sha256": "62ab5610b855245f23acf4834092c71eb61dc37df11055997e5f37f780764932",
+        "rows_per_source_rank": 65536,
+        "seq": 8192,
+        "tokens_per_rank": 8192,
+        "total_rows": 2097152
+      },
+      "run_name": "1225-025339-p50_8k-ac1826",
+      "scenario": "p50_8k",
+      "wheel_sha256": "c1f4853000d686cfb6eeb10b733db77933c2b1be5e02acbfa33f0ca0938a35d7"
+    }
+  },
+  "task": "w8a8-hotspot-p50-261225",
+  "verification": {
+    "hotspot_hash_compat": "fixed generator reproduces 3b41e317... (4K) and c4e6032d... (8K) byte-identical to ep8 fixture hashes",
+    "tests": "python -B -m unittest -v test_source_hotspot test_protocol -> 20 tests OK"
+  }
+}
