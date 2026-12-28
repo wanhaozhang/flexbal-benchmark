@@ -170,6 +170,60 @@ class TestStabilityStress(unittest.TestCase):
             self.assertEqual(rep["frames"][3]["sparse_combine_audit"]["max_single_peer_slot_rows"], tokens)
             self.assertEqual(rep["frames"][5]["quant_edge_audit"]["covered_count"], len(ss.QUANT_EDGE_SIZES))
 
+    def test_slot8_cyclic_4k_and_8k_invariants(self) -> None:
+        for tokens in (4096, 8192):
+            route, meta = ss.build_slot8_cyclic(tokens, seed=20261225)
+            rep = ss.report_frame(route, meta)
+            self.assertEqual(route.shape, (32, tokens, 8))
+            self.assertEqual(route.dtype, np.int32)
+            ext = rep["extreme_topology_audit"]
+            # Exact 8/8 guest replica slot saturation on rank 4 (filling physical slots 8..15).
+            self.assertEqual(rep["moon"]["max_helper_copies"], 8)
+            self.assertEqual(ext["max_guest_slots"], 8)
+            self.assertIn(4, ext["full_8_guest_slot_ranks"])
+            # True 4-node cross-node directed cycle (0->1->2->3->0) + high dual-role fanout.
+            self.assertTrue(ext["has_4node_cross_cycle"])
+            self.assertGreaterEqual(rep["moon"]["dual_ranks"], 4)
+            self.assertGreaterEqual(rep["moon"]["cross_replicas"], 20)
+            self.assertGreaterEqual(len(ext["all_home_empty_ranks"]), 3)
+            self.assertGreaterEqual(len(ext["replicated_empty_home_experts"]), 7)
+            if tokens == 4096:
+                self.assertLessEqual(rep["load"]["native_capacity"], 78080)
+            else:
+                self.assertLessEqual(rep["moon"]["plan_peak"], 75520)
+
+    def test_longrun_cycle_and_jitter_schedule(self) -> None:
+        frames_a, metas_a = ss.build_longrun_cycle(4096, steps=10, seed=20261225)
+        frames_b, metas_b = ss.build_longrun_cycle(4096, steps=10, seed=20261225)
+        np.testing.assert_array_equal(frames_a, frames_b)
+        self.assertEqual(metas_a, metas_b)
+        self.assertEqual(frames_a.shape, (10, 32, 4096, 8))
+        rep = ss.report_longrun_cycle(frames_a, metas_a, seed=20261225)
+        self.assertEqual(rep["summary"]["max_guest_slots_seen"], 8)
+        self.assertTrue(rep["summary"]["has_4node_cross_cycle_step"])
+        self.assertGreaterEqual(rep["summary"]["identity_bypass_steps"], 1)
+        self.assertGreaterEqual(rep["summary"]["active_replica_steps"], 9)
+        sched = rep["straggler_jitter_schedule_1000"]
+        self.assertEqual(len(sched), 40)
+        for entry in sched:
+            self.assertEqual(len(entry["slow_ranks"]), 2)
+            # Slow ranks must come from distinct nodes.
+            self.assertNotEqual(entry["slow_ranks"][0] // 8, entry["slow_ranks"][1] // 8)
+
+    def test_varbs_cycle_4k_and_8k_invariants(self) -> None:
+        for tokens in (4096, 8192):
+            frames, metas = ss.build_varbs_cycle(tokens, seed=20261225)
+            rep = ss.report_varbs_cycle(frames, metas)
+            self.assertEqual(len(frames), 9)
+            self.assertGreaterEqual(rep["summary"]["full_batch_steps"], 3)
+            self.assertGreaterEqual(rep["summary"]["partial_batch_steps"], 5)
+            self.assertGreaterEqual(rep["summary"]["non_64_aligned_steps"], 2)
+            self.assertGreaterEqual(rep["summary"]["active_replica_steps"], 5)
+            self.assertGreaterEqual(rep["summary"]["identity_bypass_steps"], 2)
+            for f, m in zip(frames, metas):
+                self.assertEqual(f.shape, (32, m["tokens_per_rank"], 8))
+                self.assertEqual(f.dtype, np.int32)
+
     def test_validation_rejects_bad_arguments(self) -> None:
         with self.assertRaises(ValueError):
             ss.build_tail_bidir(500)
@@ -224,7 +278,7 @@ class TestStabilityStress(unittest.TestCase):
             self.assertEqual(saved["steps"], 4)
 
             # Verify new single-frame and multi-step CLI modes.
-            for mode in ("sparse-combine-burst", "all-home-empty-guest", "quant-edges"):
+            for mode in ("sparse-combine-burst", "all-home-empty-guest", "quant-edges", "slot8-cyclic"):
                 out_m = root / f"{mode}.npy"
                 proc = subprocess.run(
                     [
@@ -245,6 +299,59 @@ class TestStabilityStress(unittest.TestCase):
                 parsed_m = json.loads(proc.stdout)
                 self.assertEqual(parsed_m["mode"], mode)
                 self.assertEqual(np.load(out_m).shape, (32, 4096, 8))
+
+            long_out = root / "longrun.npy"
+            long_split = root / "longrun_frames"
+            proc_long = subprocess.run(
+                [
+                    sys.executable,
+                    str(HERE / "stability_stress.py"),
+                    "--mode",
+                    "longrun-cycle",
+                    "--tokens",
+                    "4096",
+                    "--steps",
+                    "10",
+                    "--output",
+                    str(long_out),
+                    "--split-frames",
+                    str(long_split),
+                ],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            parsed_long = json.loads(proc_long.stdout)
+            self.assertEqual(parsed_long["mode"], "longrun-cycle")
+            self.assertEqual(len(list(long_split.glob("step_*.npy"))), 10)
+
+            varbs_out = root / "varbs.npz"
+            varbs_split = root / "varbs_frames"
+            proc_varbs = subprocess.run(
+                [
+                    sys.executable,
+                    str(HERE / "stability_stress.py"),
+                    "--mode",
+                    "varbs-cycle",
+                    "--tokens",
+                    "4096",
+                    "--output",
+                    str(varbs_out),
+                    "--split-frames",
+                    str(varbs_split),
+                ],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            parsed_varbs = json.loads(proc_varbs.stdout)
+            self.assertEqual(parsed_varbs["mode"], "varbs-cycle")
+            with np.load(varbs_out) as zf:
+                self.assertEqual(len(zf.files), 9)
+                self.assertEqual(zf["step_07"].shape, (32, 63, 8))
+            self.assertTrue((varbs_split / "manifest.json").exists())
 
             flap_out = root / "flap.npy"
             flap_split = root / "flap_frames"

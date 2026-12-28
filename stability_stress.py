@@ -25,6 +25,8 @@ DEFAULT_OWNER_RANK = 17
 DEFAULT_NON_OWNER_RANK = 18
 QUANT_EDGE_SIZES = (0, 1, 2, 15, 16, 17, 31, 32, 33, 63, 64, 65, 83, 127, 128, 129, 255, 256, 257, 511, 512, 513)
 SPARSE_NOTICE_CAPACITY = 192
+DEFAULT_VARBS_4K = (4096, 3072, 2048, 4032, 1024, 4096, 2113, 63, 4096)
+DEFAULT_VARBS_8K = (8192, 6144, 4096, 8064, 2048, 8192, 4161, 63, 8192)
 MODES = (
     "tail-bidir",
     "borrow-hotspot",
@@ -33,6 +35,9 @@ MODES = (
     "all-home-empty-guest",
     "quant-edges",
     "bypass-flap",
+    "slot8-cyclic",
+    "longrun-cycle",
+    "varbs-cycle",
 )
 
 
@@ -873,6 +878,7 @@ def build_bypass_flap(
     return validate_multistep_route(np.stack(frames, axis=0)), metas
 
 
+
 def _concentrate_remote_sources(
     route: np.ndarray,
     hot_experts: list[int],
@@ -970,6 +976,212 @@ def build_step_flip(
     return validate_multistep_route(np.stack(frames, axis=0)), metas
 
 
+def build_slot8_cyclic(
+    tokens_per_rank: int,
+    seed: int = DEFAULT_SEED,
+) -> tuple[np.ndarray, dict]:
+    """Saturate all 8/8 guest replica slots on rank 4 while forming a 4-node cross-node cyclic ring."""
+    m = validate_tokens(tokens_per_rank)
+    avg = m * TOPK
+    scale = m // 4096
+    unit = 1024 * scale
+
+    v = np.zeros(EXPERTS, dtype=np.int64)
+    # 4-node directed ring sinks:
+    #   Iter 1: Node0(rank 0, +26u) -> Node1(rank 8, -32u)
+    #   Iter 2: Node1(rank 9, +24u) -> Node2(rank 16, -32u)
+    #   Iter 3: Node2(rank 17, +22u) -> Node3(rank 24, -32u)
+    #   Iter 4: Node3(rank 25, +3u, 8 equal experts of 4480*scale) -> Node0(rank 4, -31u) => exact 8/8 guest slots!
+    v[8 * HOMES_PER_RANK : 9 * HOMES_PER_RANK] = 0
+    v[16 * HOMES_PER_RANK : 17 * HOMES_PER_RANK] = 0
+    v[24 * HOMES_PER_RANK : 25 * HOMES_PER_RANK] = 0
+    v[4 * HOMES_PER_RANK : 5 * HOMES_PER_RANK] = np.array([unit, 0, 0, 0, 0, 0, 0, 0], dtype=np.int64)
+
+    v[0 * HOMES_PER_RANK : 1 * HOMES_PER_RANK] = np.array(
+        [26 * unit, 8 * unit, 6 * unit, 6 * unit, 6 * unit, 6 * unit, 0, 0], dtype=np.int64
+    )
+    v[9 * HOMES_PER_RANK : 10 * HOMES_PER_RANK] = np.array(
+        [24 * unit, 8 * unit, 6 * unit, 6 * unit, 6 * unit, 6 * unit, 0, 0], dtype=np.int64
+    )
+    v[17 * HOMES_PER_RANK : 18 * HOMES_PER_RANK] = np.array(
+        [22 * unit, 8 * unit, 6 * unit, 6 * unit, 6 * unit, 6 * unit, 0, 0], dtype=np.int64
+    )
+    v[25 * HOMES_PER_RANK : 26 * HOMES_PER_RANK] = np.full(HOMES_PER_RANK, (35 * unit) // HOMES_PER_RANK, dtype=np.int64)
+
+    # Remaining 24 ranks absorb +52u with each surplus strictly < +3u so Iters 1..4 execute deterministically first,
+    # then turn ring owners (0, 9, 17, 25) and helpers into a high-fanout dual-role mesh.
+    used = {0, 4, 8, 9, 16, 17, 24, 25}
+    rem_ranks = [r for r in range(RANKS) if r not in used]
+    for idx, r in enumerate(rem_ranks):
+        if idx < 20:
+            tot = avg + (5 * unit) // 2
+        elif idx == 20:
+            tot = avg + 2 * unit
+        else:
+            tot = avg
+        base, extra = divmod(tot, HOMES_PER_RANK)
+        v[r * HOMES_PER_RANK : (r + 1) * HOMES_PER_RANK] = np.array(
+            [base + (1 if j < extra else 0) for j in range(HOMES_PER_RANK)], dtype=np.int64
+        )
+
+    assert int(v.sum()) == RANKS * avg
+    assert int(v.max()) <= RANKS * m
+    route = _synthesize_route_from_counts(v, m, seed)
+    meta = {
+        "frame_kind": "slot8-cyclic",
+        "saturated_guest_rank": 4,
+        "owner_rank": 25,
+        "non_owner_rank": 4,
+        "ring_owners": [0, 9, 17, 25],
+        "ring_sinks": [8, 16, 24, 4],
+        "owner_short_tail_expert": 25 * HOMES_PER_RANK + 7,
+        "non_owner_short_tail_expert": 4 * HOMES_PER_RANK + 0,
+    }
+    return route, meta
+
+
+def build_straggler_jitter_schedule(
+    total_steps: int,
+    interval: int = 25,
+    seed: int = DEFAULT_SEED,
+    min_delay_ms: float = 0.5,
+    max_delay_ms: float = 8.0,
+) -> list[dict]:
+    """Generate a deterministic asymmetric slow-rank jitter schedule for S1.4 and S5.1."""
+    if total_steps < 1 or interval < 1:
+        raise ValueError("total_steps and interval must be >= 1")
+    rng = np.random.default_rng(seed + 7919)
+    schedule: list[dict] = []
+    for step in range(0, total_steps, interval):
+        nodes = rng.choice(RANKS // NODE_RANKS, size=2, replace=False)
+        ranks = sorted(int(n * NODE_RANKS + rng.integers(0, NODE_RANKS)) for n in nodes)
+        delays = [round(float(rng.uniform(min_delay_ms, max_delay_ms)), 2) for _ in ranks]
+        phase = "forward" if (step // interval) % 2 == 0 else "backward"
+        schedule.append(
+            {
+                "step": int(step),
+                "phase": phase,
+                "slow_ranks": ranks,
+                "delay_ms": delays,
+            }
+        )
+    return schedule
+
+
+def build_longrun_cycle(
+    tokens_per_rank: int,
+    steps: int = 10,
+    seed: int = DEFAULT_SEED,
+    owner_rank: int = DEFAULT_OWNER_RANK,
+    non_owner_rank: int = DEFAULT_NON_OWNER_RANK,
+    tail_rows: int = DEFAULT_TAIL_ROWS,
+) -> tuple[np.ndarray, list[dict]]:
+    """10-step full-spectrum endurance cycle covering every boundary regime plus slot8-cyclic and bypass."""
+    if isinstance(steps, bool) or not isinstance(steps, (int, np.integer)) or int(steps) < 2:
+        raise ValueError(f"steps must be an integer >= 2, got {steps!r}")
+    steps = int(steps)
+    frames: list[np.ndarray] = []
+    metas: list[dict] = []
+    for s in range(steps):
+        regime = s % 10
+        step_seed = seed + s * 173
+        if regime == 0:
+            frame, meta = build_tail_bidir(tokens_per_rank, step_seed, owner_rank, non_owner_rank, tail_rows, slot_phase=s)
+            meta["frame_kind"] = "tail-bidir"
+        elif regime == 1:
+            frame, meta = build_borrow_hotspot(tokens_per_rank, step_seed, owner_rank, non_owner_rank, tail_rows, slot_phase=s)
+            meta["frame_kind"] = "borrow-hotspot"
+        elif regime == 2:
+            frame, meta = build_sparse_combine_burst(tokens_per_rank, step_seed, owner_rank, non_owner_rank, tail_rows)
+        elif regime == 3:
+            frame, meta = build_all_home_empty_guest(tokens_per_rank, step_seed)
+        elif regime == 4:
+            frame, meta = build_quant_edges(tokens_per_rank, step_seed, owner_rank, non_owner_rank)
+        elif regime == 5:
+            frame, meta = build_slot8_cyclic(tokens_per_rank, step_seed)
+        elif regime == 6:
+            frame, meta = _build_threshold_frame(tokens_per_rank, above=False, seed=step_seed, hot_rank=owner_rank, cool_rank=non_owner_rank)
+        elif regime == 7:
+            frame, meta = _build_threshold_frame(tokens_per_rank, above=True, seed=step_seed, hot_rank=non_owner_rank, cool_rank=owner_rank)
+        elif regime == 8:
+            frame, meta = build_borrow_hotspot(tokens_per_rank, step_seed, non_owner_rank, owner_rank, tail_rows, slot_phase=s)
+            meta["frame_kind"] = "borrow-hotspot-flipped"
+        else:
+            frame, meta = build_tail_bidir(tokens_per_rank, step_seed, non_owner_rank, owner_rank, tail_rows, slot_phase=s)
+            meta["frame_kind"] = "tail-bidir-flipped"
+        meta["step"] = s
+        frames.append(frame)
+        metas.append(meta)
+    return validate_multistep_route(np.stack(frames, axis=0)), metas
+
+
+def build_varbs_cycle(
+    tokens_per_rank: int,
+    bs_sequence: tuple[int, ...] | list[int] | None = None,
+    seed: int = DEFAULT_SEED,
+    owner_rank: int = DEFAULT_OWNER_RANK,
+    non_owner_rank: int = DEFAULT_NON_OWNER_RANK,
+) -> tuple[list[np.ndarray], list[dict]]:
+    """Generate a deterministic variable-BS route sequence jumping across max_tokens, aligned, and non-64-aligned M."""
+    max_m = validate_tokens(tokens_per_rank)
+    owner_rank = validate_rank(owner_rank, "owner_rank")
+    non_owner_rank = validate_rank(non_owner_rank, "non_owner_rank")
+    if owner_rank == non_owner_rank:
+        raise ValueError("owner_rank and non_owner_rank must be distinct")
+
+    if bs_sequence is None:
+        seq = list(DEFAULT_VARBS_4K if max_m == 4096 else DEFAULT_VARBS_8K)
+        seq = [min(x, max_m) for x in seq]
+    else:
+        seq = [int(x) for x in bs_sequence]
+        if len(seq) < 2 or any(x < 1 or x > max_m for x in seq):
+            raise ValueError(f"bs_sequence must have >=2 entries in [1, {max_m}], got {seq}")
+
+    frames: list[np.ndarray] = []
+    metas: list[dict] = []
+    for idx, bm in enumerate(seq):
+        avg = bm * TOPK
+        # Alternate active MoonEP imbalance (>1.15x) and balanced/bypass across variable sizes.
+        active = (idx % 3) != 1
+        v = np.full(EXPERTS, avg // HOMES_PER_RANK, dtype=np.int64)
+        rem_per_rank = avg % HOMES_PER_RANK
+        if rem_per_rank:
+            for r in range(RANKS):
+                v[r * HOMES_PER_RANK : r * HOMES_PER_RANK + rem_per_rank] += 1
+        if active:
+            # Push hot_rank strictly above 1.15x avg (at least +20% or +2 rows) and pull from cool_rank.
+            hot = owner_rank if idx % 2 == 0 else non_owner_rank
+            cool = non_owner_rank if idx % 2 == 0 else owner_rank
+            delta = max((avg * 20) // 100, (avg * 15) // 100 + 2)
+            max_take = int(v[cool * HOMES_PER_RANK : (cool + 1) * HOMES_PER_RANK].sum())
+            delta = min(delta, max_take, RANKS * bm - int(v[hot * HOMES_PER_RANK]))
+            v[hot * HOMES_PER_RANK] += delta
+            left = delta
+            for j in range(HOMES_PER_RANK):
+                take = min(int(v[cool * HOMES_PER_RANK + j]), left)
+                v[cool * HOMES_PER_RANK + j] -= take
+                left -= take
+            assert left == 0
+        assert int(v.sum()) == RANKS * avg and int(v.max()) <= RANKS * bm
+        route = _synthesize_route_from_counts(v, bm, seed + idx * 197)
+        frames.append(route)
+        metas.append(
+            {
+                "frame_kind": "varbs-active" if active else "varbs-bypass",
+                "step": idx,
+                "max_tokens_per_rank": max_m,
+                "tokens_per_rank": bm,
+                "is_full_batch": bm == max_m,
+                "is_64_aligned": (bm % 64) == 0,
+                "owner_rank": owner_rank,
+                "non_owner_rank": non_owner_rank,
+                "owner_short_tail_expert": owner_rank * HOMES_PER_RANK + 7,
+                "non_owner_short_tail_expert": non_owner_rank * HOMES_PER_RANK + 7,
+            }
+        )
+    return frames, metas
+
+
 def report_frame(route: np.ndarray, meta: dict, ffn: int = DEFAULT_FFN, cores: int = DEFAULT_CORES) -> dict:
     route = validate_route(route)
     m = int(route.shape[1])
@@ -1003,6 +1215,16 @@ def report_frame(route: np.ndarray, meta: dict, ffn: int = DEFAULT_FFN, cores: i
         int(e) for e in range(EXPERTS) if home_alloc[e] == 0 and int(guest_alloc[e].sum()) > 0
     ]
     split_per_expert = (guest_alloc > 0).sum(axis=1)
+    node_edges = np.zeros((RANKS // NODE_RANKS, RANKS // NODE_RANKS), dtype=np.int64)
+    for e in range(EXPERTS):
+        src_node = (e // HOMES_PER_RANK) // NODE_RANKS
+        for d in np.flatnonzero(guest_alloc[e]):
+            dst_node = int(d) // NODE_RANKS
+            if src_node != dst_node:
+                node_edges[src_node, dst_node] += 1
+    has_4node_cross_cycle = bool(
+        node_edges[0, 1] > 0 and node_edges[1, 2] > 0 and node_edges[2, 3] > 0 and node_edges[3, 0] > 0
+    )
 
     # Sparse forward combine & backward dX peer-span audit on every physical (expert, dest) slot.
     max_single_peer_slot_rows = int(per_slot.max())
@@ -1051,9 +1273,13 @@ def report_frame(route: np.ndarray, meta: dict, ffn: int = DEFAULT_FFN, cores: i
         },
         "extreme_topology_audit": {
             "all_home_empty_ranks": all_home_empty_ranks,
+            "max_guest_slots": int(guest_slot_counts.max()),
+            "full_8_guest_slot_ranks": [int(r) for r in np.flatnonzero(guest_slot_counts == HOMES_PER_RANK)],
             "max_guest_slots_on_empty_home_rank": max((int(guest_slot_counts[r]) for r in all_home_empty_ranks), default=0),
             "replicated_empty_home_experts": replicated_empty_home_experts,
             "max_split_per_expert": int(split_per_expert.max()),
+            "cross_node_edge_matrix": node_edges.tolist(),
+            "has_4node_cross_cycle": has_4node_cross_cycle,
         },
         "quant_edge_audit": {
             "covered_edge_sizes": covered_quant_edges,
@@ -1090,6 +1316,60 @@ def report_bypass_flap(frames: np.ndarray, metas: list[dict], ffn: int = DEFAULT
             "active_to_bypass_flips": active_to_bypass,
             "identity_bypass_steps": sum(1 for r in per_step if r["moon"]["replicas"] == 0),
             "active_replica_steps": sum(1 for r in per_step if r["moon"]["replicas"] > 0),
+        },
+        "frames": per_step,
+    }
+
+
+def report_longrun_cycle(
+    frames: np.ndarray,
+    metas: list[dict],
+    seed: int = DEFAULT_SEED,
+    ffn: int = DEFAULT_FFN,
+    cores: int = DEFAULT_CORES,
+) -> dict:
+    frames = validate_multistep_route(frames)
+    per_step = [report_frame(frames[i], metas[i], ffn=ffn, cores=cores) for i in range(frames.shape[0])]
+    return {
+        "mode": "longrun-cycle",
+        "steps": int(frames.shape[0]),
+        "ranks": RANKS,
+        "tokens_per_rank": int(frames.shape[2]),
+        "topk": TOPK,
+        "regimes": [m.get("frame_kind", "unknown") for m in metas],
+        "summary": {
+            "identity_bypass_steps": sum(1 for r in per_step if r["moon"]["replicas"] == 0),
+            "active_replica_steps": sum(1 for r in per_step if r["moon"]["replicas"] > 0),
+            "max_guest_slots_seen": max(r["extreme_topology_audit"]["max_guest_slots"] for r in per_step),
+            "has_4node_cross_cycle_step": any(r["extreme_topology_audit"]["has_4node_cross_cycle"] for r in per_step),
+            "max_moon_plan_peak": max(r["moon"]["plan_peak"] for r in per_step),
+        },
+        "straggler_jitter_schedule_1000": build_straggler_jitter_schedule(1000, interval=25, seed=seed),
+        "frames": per_step,
+    }
+
+
+def report_varbs_cycle(
+    frames: list[np.ndarray],
+    metas: list[dict],
+    ffn: int = DEFAULT_FFN,
+    cores: int = DEFAULT_CORES,
+) -> dict:
+    per_step = [report_frame(frames[i], metas[i], ffn=ffn, cores=cores) for i in range(len(frames))]
+    bs_list = [int(f.shape[1]) for f in frames]
+    return {
+        "mode": "varbs-cycle",
+        "steps": len(frames),
+        "ranks": RANKS,
+        "max_tokens_per_rank": int(metas[0]["max_tokens_per_rank"]),
+        "bs_sequence": bs_list,
+        "topk": TOPK,
+        "summary": {
+            "full_batch_steps": sum(1 for m in metas if m["is_full_batch"]),
+            "partial_batch_steps": sum(1 for m in metas if not m["is_full_batch"]),
+            "non_64_aligned_steps": sum(1 for m in metas if not m["is_64_aligned"]),
+            "active_replica_steps": sum(1 for r in per_step if r["moon"]["replicas"] > 0),
+            "identity_bypass_steps": sum(1 for r in per_step if r["moon"]["replicas"] == 0),
         },
         "frames": per_step,
     }
@@ -1152,20 +1432,48 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Generate EP32 stability-stress routes (507014 & multi-step gradient).")
     ap.add_argument("--mode", choices=MODES, required=True)
     ap.add_argument("--tokens", type=int, default=8192, help="Tokens per rank (4096 or 8192)")
-    ap.add_argument("--output", type=Path, required=True, help="Output .npy path")
+    ap.add_argument("--output", type=Path, required=True, help="Output .npy path (or .npz for varbs-cycle)")
     ap.add_argument("--report", type=Path, help="Optional JSON audit report path")
-    ap.add_argument("--split-frames", type=Path, help="Optional directory to also export step_XX.npy for step-flip")
-    ap.add_argument("--steps", type=int, default=8, help="Number of frames for step-flip mode (default: 8)")
+    ap.add_argument("--split-frames", type=Path, help="Optional directory to also export step_XX.npy for multi-step modes")
+    ap.add_argument("--steps", type=int, default=8, help="Number of frames for step-flip/bypass-flap/longrun-cycle (default: 8; longrun-cycle defaults to 10 if omitted via API)")
+    ap.add_argument("--bs-list", type=str, help="Comma-separated variable BS list for varbs-cycle (e.g. 4096,3072,2048,2113,63,4096)")
     ap.add_argument("--owner-rank", type=int, default=DEFAULT_OWNER_RANK)
     ap.add_argument("--non-owner-rank", type=int, default=DEFAULT_NON_OWNER_RANK)
     ap.add_argument("--tail-rows", type=int, default=DEFAULT_TAIL_ROWS)
     ap.add_argument("--seed", type=int, default=DEFAULT_SEED)
     args = ap.parse_args(argv)
 
-    if args.output.suffix != ".npy":
-        raise ValueError(f"--output must end with .npy, got {args.output}")
-    if args.split_frames is not None and args.mode not in ("step-flip", "bypass-flap"):
-        raise ValueError("--split-frames is only valid with multi-step modes (step-flip, bypass-flap)")
+    if args.mode == "varbs-cycle":
+        if args.output.suffix != ".npz":
+            raise ValueError(f"--output must end with .npz for varbs-cycle, got {args.output}")
+    else:
+        if args.output.suffix != ".npy":
+            raise ValueError(f"--output must end with .npy, got {args.output}")
+    if args.split_frames is not None and args.mode not in ("step-flip", "bypass-flap", "longrun-cycle", "varbs-cycle"):
+        raise ValueError("--split-frames is only valid with multi-step modes (step-flip, bypass-flap, longrun-cycle, varbs-cycle)")
+
+    if args.mode == "varbs-cycle":
+        bs_seq = [int(x.strip()) for x in args.bs_list.split(",") if x.strip()] if args.bs_list else None
+        frame_list, metas = build_varbs_cycle(args.tokens, bs_seq, args.seed, args.owner_rank, args.non_owner_rank)
+        data = report_varbs_cycle(frame_list, metas)
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(args.output, **{f"step_{i:02d}": f for i, f in enumerate(frame_list)})
+        if args.split_frames is not None:
+            args.split_frames.mkdir(parents=True, exist_ok=True)
+            manifest = []
+            for i, f in enumerate(frame_list):
+                fname = f"step_{i:02d}_m{f.shape[1]}.npy"
+                np.save(args.split_frames / fname, f)
+                manifest.append({"step": i, "tokens_per_rank": int(f.shape[1]), "file": fname, "frame_kind": metas[i]["frame_kind"]})
+            (args.split_frames / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+            data["split_frames_dir"] = str(args.split_frames)
+        data["output"] = str(args.output)
+        data["seed"] = args.seed
+        if args.report:
+            args.report.parent.mkdir(parents=True, exist_ok=True)
+            args.report.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(data, indent=2))
+        return
 
     if args.mode == "tail-bidir":
         arr, meta = build_tail_bidir(args.tokens, args.seed, args.owner_rank, args.non_owner_rank, args.tail_rows)
@@ -1189,11 +1497,20 @@ def main(argv: list[str] | None = None) -> None:
         arr, meta = build_quant_edges(args.tokens, args.seed, args.owner_rank, args.non_owner_rank)
         data = report_frame(arr, meta)
         data["mode"] = "quant-edges"
+    elif args.mode == "slot8-cyclic":
+        arr, meta = build_slot8_cyclic(args.tokens, args.seed)
+        data = report_frame(arr, meta)
+        data["mode"] = "slot8-cyclic"
     elif args.mode == "bypass-flap":
         arr, metas = build_bypass_flap(
             args.tokens, args.steps, args.seed, args.owner_rank, args.non_owner_rank, args.tail_rows
         )
         data = report_bypass_flap(arr, metas)
+    elif args.mode == "longrun-cycle":
+        arr, metas = build_longrun_cycle(
+            args.tokens, args.steps, args.seed, args.owner_rank, args.non_owner_rank, args.tail_rows
+        )
+        data = report_longrun_cycle(arr, metas, seed=args.seed)
     else:
         arr, metas = build_step_flip(
             args.tokens, args.steps, args.seed, args.owner_rank, args.non_owner_rank, args.tail_rows

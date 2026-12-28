@@ -10,9 +10,9 @@
 
 ---
 
-## 七种压力模式
+## 十种压力模式
 
-生成器 `stability_stress.py` 不依赖外部日志，直接按确定性种子构造严格合法的 `[32, M, 8]`（或 `[S, 32, M, 8]`）`int32` 路由，并内置 `routes.moon()` 副本放置、`StagedBackwardWavePlan<256>` 与稀疏/拓扑/量化边界离线审计：
+生成器 `stability_stress.py` 不依赖外部日志，直接按确定性种子构造严格合法的 `[32, M, 8]`（或 `[S, 32, M, 8]` / 变长 `.npz`）`int32` 路由，并内置 `routes.moon()` 副本放置、`StagedBackwardWavePlan<256>` 与稀疏/拓扑/量化边界离线审计：
 
 | 模式 | 输出 shape | 覆盖边界 | 目标问题 |
 |---|---|---|---|
@@ -23,6 +23,9 @@
 | `all-home-empty-guest` | `[32, M, 8]` | Rank 20 **全部 8 个 home 专家严格为 `m=0`**（`min_home_rows == 0`）并承接 ≥ 4 个跨机客座副本；Rank 3 导出后产生 ≥ 3 个 **`home==0` 但远端客座 `>0` 的 `replicated_empty_home` 专家**；Rank 9 单个大专家跨 4 个远端节点 4 路拆分（`max_split_per_expert == 4`、`max_owner_copies >= 4`），4K 原生峰值 ≤ 78,080 | 空 home 范围释放、SumTile-from-zero 竞态、多槽稀疏权重 octet 拉取与 Owner `AssistSum` |
 | `quant-edges` | `[32, M, 8]` | 单帧同时覆盖全部 22 个 MXFP8 列量化与 tile padding 关键行数 `{0,1,2,15,16,17,31,32,33,63,64,65,83,127,128,129,255,256,257,511,512,513}`，且 MoonEP 激活并生成 **奇数、非 32 对齐的客座副本** | FP32 SwiGLU→MXFP8 直量化（`ad673704`）奇偶行、32/64 scale 打包与尾块精度边界 |
 | `bypass-flap` | `[S, 32, M, 8]` | 8 帧综合状态机循环（单 `SymmBuffer` 不重置）：`精确 1.15× identity bypass(0 副本)` → `阈值 +1 极小副本` → `all-home-empty-guest` → `sparse-combine-burst` → `精确 1.15× identity bypass(0 副本)` → `quant-edges` → `borrow-hotspot` → `tail-bidir` | 单 `SymmBuffer` 在旁路态↔重度副本态反复翻转下的 epoch、残留客座梯度与全边界综合压测 |
+| `slot8-cyclic` | `[32, M, 8]` | **8/8 客座满槽饱和 + 4 机环形双向互借**：Rank 4 精确打满全部 8 个跨机客座槽（物理槽 `8..15`，`max_guest_slots == 8`）；4 个节点构成完整 `Node0→1→2→3→0` 跨机有向环（23 张双角色卡、40 个跨机副本、≥7 个 `replicated_empty_home`），4K `native_capacity <= 78,080`、8K `plan_peak <= 75,520` | 物理槽 15 off-by-one、`ForwardReplicaWindow` 3× octet GET 满载、`replicaPeers` 位图与 4 机环形流控死锁 |
+| `longrun-cycle` | `[10, 32, M, 8]` | **10 步全谱系长稳循环包**（循环 100 遍即 1000 步长稳）：串联全部 8 类边界态（含 `slot8-cyclic` 与旁路态）+ 报告内置确定性 `straggler_jitter_schedule_1000`（每 25 步跨节点双慢卡 `0.5～8 ms` 抖动计划表） | 1000 步跨过历史 991 步 507014 故障门槛、SHMEM CQ rollover、慢卡错位竞态与 HBM/P99 漂移 |
+| `varbs-cycle` | `.npz`（9 帧变长 `[32, M_i, 8]`） | 单 `SymmBuffer` 变长 BS 跳变序列（4K 默认 `[4096,3072,2048,4032,1024,4096,2113,63,4096]`；8K 默认 `[8192,6144,4096,8064,2048,8192,4161,63,8192]`），交错触发 active MoonEP 与 bypass，含非 64 对齐尾 batch | `bs < max_tokens` 导致 `ProgressiveFold`↔`FinalPacked` 与 `multiPeerDirect` 反复切换及 `SharedTokenQuantActivationFp32` `s.m % 64 != 0` 边界 |
 
 > 注：4 物理槽布局（2 home + 2 guest）上的 `G2_SEQUENCE` 槽位别名边界（已在 `7c31051` 中通过 `a.experts >= 6U` 防护）不在 EP32 E256（16 物理槽）上触发，由算子仓库的 `test_g2_sequence_slot_isolation` 单独回归。
 
@@ -33,7 +36,7 @@
 ### 1. 8K（对齐 256 卡 16K/CP8 整网每卡 8K 负载）
 
 ```bash
-for MODE in tail-bidir borrow-hotspot sparse-combine-burst all-home-empty-guest quant-edges; do
+for MODE in tail-bidir borrow-hotspot sparse-combine-burst all-home-empty-guest quant-edges slot8-cyclic; do
   python stability_stress.py \
     --mode "$MODE" --tokens 8192 \
     --output "reference/routes/stability_${MODE//-/_}_8k.npy" \
@@ -47,6 +50,18 @@ for MODE in step-flip bypass-flap; do
     --split-frames "reference/routes/stability_${MODE//-/_}_8k_frames" \
     --report "reference/meta/stability_${MODE//-/_}_8k.json"
 done
+
+python stability_stress.py \
+  --mode longrun-cycle --tokens 8192 --steps 10 \
+  --output "reference/routes/stability_longrun_cycle_8k.npy" \
+  --split-frames "reference/routes/stability_longrun_cycle_8k_frames" \
+  --report "reference/meta/stability_longrun_cycle_8k.json"
+
+python stability_stress.py \
+  --mode varbs-cycle --tokens 4096 \
+  --output "reference/routes/stability_varbs_cycle_4k.npz" \
+  --split-frames "reference/routes/stability_varbs_cycle_4k_frames" \
+  --report "reference/meta/stability_varbs_cycle_4k.json"
 ```
 
 ### 2. 4K（对齐 `p50-corr` 日常每卡 4K 负载）
