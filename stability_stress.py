@@ -23,7 +23,17 @@ DEFAULT_SEED = 20261225
 DEFAULT_TAIL_ROWS = 83
 DEFAULT_OWNER_RANK = 17
 DEFAULT_NON_OWNER_RANK = 18
-MODES = ("tail-bidir", "borrow-hotspot", "step-flip")
+QUANT_EDGE_SIZES = (0, 1, 2, 15, 16, 17, 31, 32, 33, 63, 64, 65, 83, 127, 128, 129, 255, 256, 257, 511, 512, 513)
+SPARSE_NOTICE_CAPACITY = 192
+MODES = (
+    "tail-bidir",
+    "borrow-hotspot",
+    "step-flip",
+    "sparse-combine-burst",
+    "all-home-empty-guest",
+    "quant-edges",
+    "bypass-flap",
+)
 
 
 def validate_tokens(tokens_per_rank: int) -> int:
@@ -493,6 +503,376 @@ def _synthesize_route_from_counts(v: np.ndarray, tokens_per_rank: int, seed: int
     return validate_route(np.stack(frames, axis=0))
 
 
+def _synthesize_route_with_pinned_columns(
+    v: np.ndarray,
+    tokens_per_rank: int,
+    pinned_cols: dict[int, np.ndarray],
+    seed: int,
+) -> np.ndarray:
+    """Build exact per-source counts c[32, 256] honoring pinned expert columns, then reconstruct tokens."""
+    m = validate_tokens(tokens_per_rank)
+    v = np.asarray(v, dtype=np.int64)
+    c = np.zeros((RANKS, EXPERTS), dtype=np.int64)
+    pinned_set = set(pinned_cols.keys())
+    for e, col in pinned_cols.items():
+        arr = np.asarray(col, dtype=np.int64)
+        if arr.shape != (RANKS,) or int(arr.sum()) != int(v[e]) or arr.min() < 0 or arr.max() > m:
+            raise ValueError(f"invalid pinned column for expert {e}: sum={arr.sum()} expected={v[e]}")
+        c[:, e] = arr
+
+    rem_row = np.full(RANKS, m * TOPK, dtype=np.int64) - c.sum(axis=1)
+    if rem_row.min() < 0:
+        raise ValueError("pinned columns exceed per-source token budget")
+    rem_experts = [e for e in range(EXPERTS) if e not in pinned_set and int(v[e]) > 0]
+    # Assign largest remaining experts first using capacity-bounded water-filling across rem_row.
+    rem_experts.sort(key=lambda e: (-int(v[e]), e))
+    for e in rem_experts:
+        demand = int(v[e])
+        cap = np.minimum(rem_row, m)
+        if int(cap.sum()) < demand:
+            raise ValueError(f"infeasible margin for expert {e}: demand={demand} > cap_sum={int(cap.sum())}")
+        alloc = np.zeros(RANKS, dtype=np.int64)
+        left = demand
+        while left > 0:
+            avail = cap - alloc
+            total_avail = int(avail.sum())
+            if total_avail < left:
+                raise AssertionError("insufficient remaining capacity during margin fill")
+            if total_avail == left:
+                alloc += avail
+                left = 0
+                break
+            q, rem = np.divmod(avail * left, total_avail)
+            q = np.minimum(q, avail)
+            alloc += q
+            left -= int(q.sum())
+            if left > 0:
+                order = np.argsort(-rem, kind="stable")
+                for r in order:
+                    if left == 0:
+                        break
+                    if alloc[r] < cap[r]:
+                        alloc[r] += 1
+                        left -= 1
+        c[:, e] = alloc
+        rem_row -= alloc
+
+    assert int(rem_row.sum()) == 0 and np.all(rem_row == 0)
+    assert np.array_equal(c.sum(axis=0), v) and np.all(c.sum(axis=1) == m * TOPK)
+    assert c.min() >= 0 and c.max() <= m
+
+    rng = np.random.default_rng(seed)
+    frames = [routes.reconstruct(c[r], rng) for r in range(RANKS)]
+    return validate_route(np.stack(frames, axis=0))
+
+
+def _build_threshold_frame(
+    tokens_per_rank: int,
+    above: bool,
+    seed: int,
+    hot_rank: int = DEFAULT_OWNER_RANK,
+    cool_rank: int = DEFAULT_NON_OWNER_RANK,
+) -> tuple[np.ndarray, dict]:
+    """Construct exact 1.15x identity-bypass (0 replicas) or +1 minimal-replica threshold frame."""
+    m = validate_tokens(tokens_per_rank)
+    avg = m * TOPK
+    threshold = (avg * 115) // 100
+    peak = threshold + (1 if above else 0)
+    delta = peak - avg
+    v = np.full(EXPERTS, avg // HOMES_PER_RANK, dtype=np.int64)
+    # Give hot_rank exact peak load and cool_rank exact offsetting deficit.
+    hot_slots = _pack_rank_experts(peak, pinned={0: avg // 4 + delta, 5: 0}, slot_phase=0)
+    cool_slots = _pack_rank_experts(avg - delta, pinned={5: 0}, slot_phase=0)
+    v[hot_rank * HOMES_PER_RANK : (hot_rank + 1) * HOMES_PER_RANK] = hot_slots
+    v[cool_rank * HOMES_PER_RANK : (cool_rank + 1) * HOMES_PER_RANK] = cool_slots
+    assert int(v.sum()) == RANKS * avg
+    route = _synthesize_route_from_counts(v, m, seed)
+    meta = {
+        "frame_kind": "threshold-above" if above else "identity-bypass",
+        "owner_rank": hot_rank,
+        "non_owner_rank": cool_rank,
+        "peak_rows": peak,
+        "bypass_threshold_rows": threshold,
+        "owner_short_tail_expert": hot_rank * HOMES_PER_RANK + 7,
+        "non_owner_short_tail_expert": cool_rank * HOMES_PER_RANK + 7,
+    }
+    return route, meta
+
+
+def build_sparse_combine_burst(
+    tokens_per_rank: int,
+    seed: int = DEFAULT_SEED,
+    owner_rank: int = DEFAULT_OWNER_RANK,
+    non_owner_rank: int = DEFAULT_NON_OWNER_RANK,
+    tail_rows: int = DEFAULT_TAIL_ROWS,
+) -> tuple[np.ndarray, dict]:
+    """Stress sparse 4-QP Forward Combine in-flight flushing (>192), single-peer dX burst, and 32-peer tiles."""
+    m = validate_tokens(tokens_per_rank)
+    v, meta = build_boundary_counts(m, owner_rank, non_owner_rank, tail_rows, slot_phase=0)
+    avg = m * TOPK
+    # Choose a cross-node source rank to funnel 100% of two full M-row experts on owner_rank.
+    burst_src_rank = (owner_rank + NODE_RANKS) % RANKS
+    if burst_src_rank in (owner_rank, non_owner_rank, meta["sink_rank"], meta["donor_rank"]):
+        burst_src_rank = next(
+            r
+            for r in range(RANKS)
+            if (r // NODE_RANKS) != (owner_rank // NODE_RANKS)
+            and r not in (owner_rank, non_owner_rank, meta["sink_rank"], meta["donor_rank"])
+        )
+    # Choose a balanced helper rank to host a 32-peer single-tile expert (256 rows = 8/peer)
+    # and a 32-peer 1-row-per-peer expert (32 rows = 1/peer) to hammer binary-search peer runs & 8-peer dX window.
+    multi_peer_rank = next(
+        r
+        for r in range(RANKS)
+        if r not in (owner_rank, non_owner_rank, meta["sink_rank"], meta["donor_rank"], burst_src_rank)
+    )
+
+    # Pin two non-replicated home experts on owner_rank to exact M rows (4096 at 4K, 8192 at 8K),
+    # while keeping owner_hot as the unique argmax exported by MoonEP.
+    owner_total = int(v[owner_rank * HOMES_PER_RANK : (owner_rank + 1) * HOMES_PER_RANK].sum())
+    owner_hot = int(v[meta["owner_hot_expert"]])
+    short_tail = int(meta["short_tail_rows"])
+    # Ensure burst experts stay strictly below owner_hot after export so MoonEP never splits them.
+    v[owner_rank * HOMES_PER_RANK : (owner_rank + 1) * HOMES_PER_RANK] = _pack_rank_experts(
+        owner_total,
+        pinned={0: owner_hot, 1: m, 2: m, 4: 17, 5: 0, 6: 0, 7: short_tail},
+        slot_phase=0,
+    )
+    burst_experts = [owner_rank * HOMES_PER_RANK + 1, owner_rank * HOMES_PER_RANK + 2]
+
+    # Pin multi_peer_rank: 256-row (8/peer) + 32-row (1/peer) + balanced remainder.
+    v[multi_peer_rank * HOMES_PER_RANK : (multi_peer_rank + 1) * HOMES_PER_RANK] = _pack_rank_experts(
+        avg,
+        pinned={0: RANKS * 8, 1: RANKS},
+        slot_phase=0,
+    )
+    peer32_tile_expert = multi_peer_rank * HOMES_PER_RANK + 0
+    peer32_1row_expert = multi_peer_rank * HOMES_PER_RANK + 1
+
+    pinned_cols: dict[int, np.ndarray] = {}
+    for e in burst_experts:
+        col = np.zeros(RANKS, dtype=np.int64)
+        col[burst_src_rank] = m
+        pinned_cols[e] = col
+    pinned_cols[peer32_tile_expert] = np.full(RANKS, 8, dtype=np.int64)
+    pinned_cols[peer32_1row_expert] = np.full(RANKS, 1, dtype=np.int64)
+
+    route = _synthesize_route_with_pinned_columns(v, m, pinned_cols, seed)
+    meta.update(
+        {
+            "frame_kind": "sparse-combine-burst",
+            "burst_src_rank": burst_src_rank,
+            "burst_exec_rank": owner_rank,
+            "burst_experts": burst_experts,
+            "multi_peer_rank": multi_peer_rank,
+            "peer32_tile_expert": peer32_tile_expert,
+            "peer32_1row_expert": peer32_1row_expert,
+        }
+    )
+    return route, meta
+
+
+def build_all_home_empty_guest(
+    tokens_per_rank: int,
+    seed: int = DEFAULT_SEED,
+    empty_home_rank: int = 20,
+    feeder_owner_rank: int = 3,
+    multi_split_owner_rank: int = 9,
+) -> tuple[np.ndarray, dict]:
+    """Stress all-8-home-empty rank, replicated empty home expert (SumTile-from-zero), and 4-way expert split."""
+    m = validate_tokens(tokens_per_rank)
+    empty_home_rank = validate_rank(empty_home_rank, "empty_home_rank")
+    feeder_owner_rank = validate_rank(feeder_owner_rank, "feeder_owner_rank")
+    multi_split_owner_rank = validate_rank(multi_split_owner_rank, "multi_split_owner_rank")
+    if len({empty_home_rank, feeder_owner_rank, multi_split_owner_rank}) != 3:
+        raise ValueError("empty_home_rank, feeder_owner_rank, and multi_split_owner_rank must be distinct")
+    if empty_home_rank // NODE_RANKS == feeder_owner_rank // NODE_RANKS:
+        raise ValueError("empty_home_rank and feeder_owner_rank must be on different nodes")
+
+    avg = m * TOPK
+    # Scale counts linearly with m/4096 so 4K fits inside 78,080 native capacity and 8K scales cleanly.
+    scale = m // 4096
+    unit = 1024 * scale
+
+    # Choose 1 extra sink for feeder_owner and 4 cross-node sinks for multi_split_owner.
+    used = {empty_home_rank, feeder_owner_rank, multi_split_owner_rank}
+    feeder_blade = feeder_owner_rank // NODE_RANKS
+    split_blade = multi_split_owner_rank // NODE_RANKS
+    feeder_extra_sink = next(r for r in range(RANKS) if r not in used and (r // NODE_RANKS) != feeder_blade)
+    used.add(feeder_extra_sink)
+    split_sinks = [r for r in range(RANKS) if r not in used and (r // NODE_RANKS) != split_blade][:4]
+    if len(split_sinks) < 4:
+        raise AssertionError("could not find 4 cross-node sinks for multi_split_owner")
+    used.update(split_sinks)
+
+    v = np.zeros(EXPERTS, dtype=np.int64)
+    # 1. empty_home_rank: ALL 8 home experts strictly 0 (deficit = -avg).
+    v[empty_home_rank * HOMES_PER_RANK : (empty_home_rank + 1) * HOMES_PER_RANK] = 0
+
+    # 2. feeder_owner_rank: surplus = avg + 6*unit (total = 70*unit = 71,680 at 4K <= 78,080).
+    #    7 experts of 10*unit each + 1 empty -> exporting avg (32*unit) to empty_home_rank completely drains
+    #    3 home experts to 0 (replicated_empty_home_experts >= 3) and places 4 cross-node guests on empty_home_rank!
+    feeder_extra_def = 6 * unit
+    feeder_total = 2 * avg + feeder_extra_def
+    feeder_slot = 10 * unit
+    v[feeder_owner_rank * HOMES_PER_RANK : (feeder_owner_rank + 1) * HOMES_PER_RANK] = np.array(
+        [feeder_slot, feeder_slot, feeder_slot, feeder_slot, feeder_slot, feeder_slot, feeder_slot, 0],
+        dtype=np.int64,
+    )
+    assert int(v[feeder_owner_rank * HOMES_PER_RANK : (feeder_owner_rank + 1) * HOMES_PER_RANK].sum()) == feeder_total
+    v[feeder_extra_sink * HOMES_PER_RANK : (feeder_extra_sink + 1) * HOMES_PER_RANK] = _pack_rank_experts(
+        avg - feeder_extra_def,
+        pinned={5: 0, 6: 17},
+        slot_phase=0,
+    )
+
+    # 3. multi_split_owner_rank: surplus = 36*unit (total = 68*unit = 69,632 at 4K <= 78,080).
+    #    One giant expert of 48*unit exported equally (9*unit each) to 4 cross-node sinks -> 4 remote guests + 12*unit home!
+    split_per_sink = 9 * unit
+    split_total = avg + 4 * split_per_sink
+    giant = 48 * unit
+    v[multi_split_owner_rank * HOMES_PER_RANK : (multi_split_owner_rank + 1) * HOMES_PER_RANK] = np.array(
+        [giant, 4 * unit, 4 * unit, 4 * unit, 4 * unit, 4 * unit, 0, 0],
+        dtype=np.int64,
+    )
+    assert int(v[multi_split_owner_rank * HOMES_PER_RANK : (multi_split_owner_rank + 1) * HOMES_PER_RANK].sum()) == split_total
+    for idx, sink in enumerate(split_sinks):
+        v[sink * HOMES_PER_RANK : (sink + 1) * HOMES_PER_RANK] = _pack_rank_experts(
+            avg - split_per_sink,
+            pinned={4: 1 if idx == 0 else 31, 5: 0},
+            slot_phase=0,
+        )
+
+    # 4. Remaining ranks balanced.
+    for r in range(RANKS):
+        if r in used:
+            continue
+        v[r * HOMES_PER_RANK : (r + 1) * HOMES_PER_RANK] = avg // HOMES_PER_RANK
+
+    assert int(v.sum()) == RANKS * avg
+    assert int(v.max()) <= RANKS * m
+    route = _synthesize_route_from_counts(v, m, seed)
+    meta = {
+        "frame_kind": "all-home-empty-guest",
+        "empty_home_rank": empty_home_rank,
+        "owner_rank": feeder_owner_rank,
+        "non_owner_rank": empty_home_rank,
+        "multi_split_owner_rank": multi_split_owner_rank,
+        "multi_split_expert": multi_split_owner_rank * HOMES_PER_RANK + 0,
+        "split_sinks": split_sinks,
+        "feeder_extra_sink": feeder_extra_sink,
+        "owner_short_tail_expert": feeder_owner_rank * HOMES_PER_RANK + 7,
+        "non_owner_short_tail_expert": empty_home_rank * HOMES_PER_RANK + 7,
+    }
+    return route, meta
+
+
+def build_quant_edges(
+    tokens_per_rank: int,
+    seed: int = DEFAULT_SEED,
+    owner_rank: int = DEFAULT_OWNER_RANK,
+    non_owner_rank: int = DEFAULT_NON_OWNER_RANK,
+) -> tuple[np.ndarray, dict]:
+    """Pack all 22 MXFP8 col-quant / tile-pad edge row counts + an odd non-32-aligned guest replica."""
+    m = validate_tokens(tokens_per_rank)
+    owner_rank = validate_rank(owner_rank, "owner_rank")
+    non_owner_rank = validate_rank(non_owner_rank, "non_owner_rank")
+    if owner_rank == non_owner_rank:
+        raise ValueError("owner_rank and non_owner_rank must be distinct")
+
+    avg = m * TOPK
+    # Choose an odd, non-32-aligned surplus (>15% avg) so both guest replica and owner remainder are non-32-aligned.
+    surplus = _round_up(int(avg * 0.20), TILE_M) + 17
+    v = np.zeros(EXPERTS, dtype=np.int64)
+
+    # Owner and non-owner form a cross-node or intra-node non-32-aligned replica pair.
+    owner_hot = surplus + 2048 + 33
+    v[owner_rank * HOMES_PER_RANK : (owner_rank + 1) * HOMES_PER_RANK] = _pack_rank_experts(
+        avg + surplus,
+        pinned={0: owner_hot, 4: 17, 5: 0, 6: 31, 7: 83},
+        slot_phase=0,
+    )
+    v[non_owner_rank * HOMES_PER_RANK : (non_owner_rank + 1) * HOMES_PER_RANK] = _pack_rank_experts(
+        avg - surplus,
+        pinned={4: 1, 5: 0, 6: 33, 7: 65},
+        slot_phase=0,
+    )
+
+    # Spread all 22 QUANT_EDGE_SIZES across 4 balanced ranks (5-6 pinned edge slots per rank).
+    edge_ranks = [r for r in range(RANKS) if r not in (owner_rank, non_owner_rank)][:4]
+    chunks = [
+        QUANT_EDGE_SIZES[0:6],
+        QUANT_EDGE_SIZES[6:12],
+        QUANT_EDGE_SIZES[12:17],
+        QUANT_EDGE_SIZES[17:22],
+    ]
+    for r, group in zip(edge_ranks, chunks):
+        pinned = {idx: size for idx, size in enumerate(group)}
+        v[r * HOMES_PER_RANK : (r + 1) * HOMES_PER_RANK] = _pack_rank_experts(avg, pinned=pinned, slot_phase=0)
+
+    used = {owner_rank, non_owner_rank, *edge_ranks}
+    for r in range(RANKS):
+        if r in used:
+            continue
+        v[r * HOMES_PER_RANK : (r + 1) * HOMES_PER_RANK] = avg // HOMES_PER_RANK
+
+    assert int(v.sum()) == RANKS * avg
+    assert int(v.max()) <= RANKS * m
+    route = _synthesize_route_from_counts(v, m, seed)
+    meta = {
+        "frame_kind": "quant-edges",
+        "owner_rank": owner_rank,
+        "non_owner_rank": non_owner_rank,
+        "edge_ranks": edge_ranks,
+        "expected_edge_sizes": list(QUANT_EDGE_SIZES),
+        "odd_guest_surplus": surplus,
+        "owner_short_tail_expert": owner_rank * HOMES_PER_RANK + 7,
+        "non_owner_short_tail_expert": non_owner_rank * HOMES_PER_RANK + 7,
+    }
+    return route, meta
+
+
+def build_bypass_flap(
+    tokens_per_rank: int,
+    steps: int = 8,
+    seed: int = DEFAULT_SEED,
+    owner_rank: int = DEFAULT_OWNER_RANK,
+    non_owner_rank: int = DEFAULT_NON_OWNER_RANK,
+    tail_rows: int = DEFAULT_TAIL_ROWS,
+) -> tuple[np.ndarray, list[dict]]:
+    """Multi-step state-machine cycle toggling 1.15x identity bypass <-> heavy replicas <-> burst <-> quant edges."""
+    if isinstance(steps, bool) or not isinstance(steps, (int, np.integer)) or int(steps) < 2:
+        raise ValueError(f"steps must be an integer >= 2, got {steps!r}")
+    steps = int(steps)
+    frames: list[np.ndarray] = []
+    metas: list[dict] = []
+    for s in range(steps):
+        regime = s % 8
+        step_seed = seed + s * 131
+        if regime == 0:
+            frame, meta = _build_threshold_frame(tokens_per_rank, above=False, seed=step_seed, hot_rank=owner_rank, cool_rank=non_owner_rank)
+        elif regime == 1:
+            frame, meta = _build_threshold_frame(tokens_per_rank, above=True, seed=step_seed, hot_rank=owner_rank, cool_rank=non_owner_rank)
+        elif regime == 2:
+            frame, meta = build_all_home_empty_guest(tokens_per_rank, seed=step_seed)
+        elif regime == 3:
+            frame, meta = build_sparse_combine_burst(tokens_per_rank, seed=step_seed, owner_rank=owner_rank, non_owner_rank=non_owner_rank, tail_rows=tail_rows)
+        elif regime == 4:
+            frame, meta = _build_threshold_frame(tokens_per_rank, above=False, seed=step_seed, hot_rank=non_owner_rank, cool_rank=owner_rank)
+        elif regime == 5:
+            frame, meta = build_quant_edges(tokens_per_rank, seed=step_seed, owner_rank=owner_rank, non_owner_rank=non_owner_rank)
+        elif regime == 6:
+            frame, meta = build_borrow_hotspot(tokens_per_rank, seed=step_seed, owner_rank=owner_rank, non_owner_rank=non_owner_rank, tail_rows=tail_rows, slot_phase=s)
+            meta["frame_kind"] = "borrow-hotspot"
+        else:
+            frame, meta = build_tail_bidir(tokens_per_rank, seed=step_seed, owner_rank=non_owner_rank, non_owner_rank=owner_rank, tail_rows=tail_rows, slot_phase=s)
+            meta["frame_kind"] = "tail-bidir"
+        meta["step"] = s
+        frames.append(frame)
+        metas.append(meta)
+    return validate_multistep_route(np.stack(frames, axis=0)), metas
+
+
 def _concentrate_remote_sources(
     route: np.ndarray,
     hot_experts: list[int],
@@ -610,6 +990,41 @@ def report_frame(route: np.ndarray, meta: dict, ffn: int = DEFAULT_FFN, cores: i
     remote_tail_rows = int(tail_rows_by_source[remote_mask].sum())
     total_tail_rows = int(tail_rows_by_source.sum())
 
+    # Extended boundary audits covering sparse combine flushing, all-empty home ranks,
+    # replicated-empty-home SumTile-from-zero, multi-way expert splits, and MXFP8 col-quant edges.
+    home_ranks = np.arange(EXPERTS) // HOMES_PER_RANK
+    home_alloc = alloc[np.arange(EXPERTS), home_ranks]
+    guest_alloc = alloc.copy()
+    guest_alloc[np.arange(EXPERTS), home_ranks] = 0
+    home_rank_totals = home_alloc.reshape(RANKS, HOMES_PER_RANK).sum(axis=1)
+    guest_slot_counts = (guest_alloc > 0).sum(axis=0)
+    all_home_empty_ranks = [int(r) for r in np.flatnonzero(home_rank_totals == 0)]
+    replicated_empty_home_experts = [
+        int(e) for e in range(EXPERTS) if home_alloc[e] == 0 and int(guest_alloc[e].sum()) > 0
+    ]
+    split_per_expert = (guest_alloc > 0).sum(axis=1)
+
+    # Sparse forward combine & backward dX peer-span audit on every physical (expert, dest) slot.
+    max_single_peer_slot_rows = int(per_slot.max())
+    # Estimate mid-wave flushUrmaCombine triggers under sparse4 (64 rows/worker/tile vs noticeCapacity=192):
+    # a single-peer slot of R rows executes ceil(R / 256) tiles, flushing every floor(192 / 64) = 3 tiles.
+    max_single_peer_tiles = (max_single_peer_slot_rows + TILE_M - 1) // TILE_M
+    est_midwave_flushes = max(0, (max_single_peer_tiles - 1) // (SPARSE_NOTICE_CAPACITY // (TILE_M // 4)))
+    max_distinct_peers_in_one_tile = 0
+    one_row_per_peer_slots = 0
+    for e in range(EXPERTS):
+        for d in np.flatnonzero(alloc[e]):
+            slot_peers = per_slot[e, d]
+            nz = slot_peers[slot_peers > 0]
+            if int(alloc[e, d]) <= TILE_M and len(nz) > max_distinct_peers_in_one_tile:
+                max_distinct_peers_in_one_tile = int(len(nz))
+            if len(nz) == RANKS and int(nz.max()) == 1:
+                one_row_per_peer_slots += 1
+
+    present_slot_sizes = set(int(x) for x in alloc.ravel())
+    covered_quant_edges = [s for s in QUANT_EDGE_SIZES if s in present_slot_sizes]
+    non_32_aligned_guest_slots = int(((guest_alloc > 0) & ((guest_alloc % 32) != 0)).sum())
+
     return {
         "ranks": RANKS,
         "tokens_per_rank": m,
@@ -628,8 +1043,55 @@ def report_frame(route: np.ndarray, meta: dict, ffn: int = DEFAULT_FFN, cores: i
             "peak_over_median": float(tail_rows_by_source.max() / max(1.0, float(np.median(tail_rows_by_source)))),
             "remote_blade_fraction": float(remote_tail_rows / max(1, total_tail_rows)),
         },
+        "sparse_combine_audit": {
+            "max_single_peer_slot_rows": max_single_peer_slot_rows,
+            "estimated_midwave_flushes_on_peak_slot": est_midwave_flushes,
+            "max_distinct_peers_in_one_tile": max_distinct_peers_in_one_tile,
+            "one_row_per_peer_slots": one_row_per_peer_slots,
+        },
+        "extreme_topology_audit": {
+            "all_home_empty_ranks": all_home_empty_ranks,
+            "max_guest_slots_on_empty_home_rank": max((int(guest_slot_counts[r]) for r in all_home_empty_ranks), default=0),
+            "replicated_empty_home_experts": replicated_empty_home_experts,
+            "max_split_per_expert": int(split_per_expert.max()),
+        },
+        "quant_edge_audit": {
+            "covered_edge_sizes": covered_quant_edges,
+            "covered_count": len(covered_quant_edges),
+            "total_edge_sizes": len(QUANT_EDGE_SIZES),
+            "non_32_aligned_guest_slots": non_32_aligned_guest_slots,
+        },
         "target_owner": owner_wave,
         "target_non_owner": non_owner_wave,
+    }
+
+
+def report_bypass_flap(frames: np.ndarray, metas: list[dict], ffn: int = DEFAULT_FFN, cores: int = DEFAULT_CORES) -> dict:
+    frames = validate_multistep_route(frames)
+    per_step = [report_frame(frames[i], metas[i], ffn=ffn, cores=cores) for i in range(frames.shape[0])]
+    bypass_to_active = 0
+    active_to_bypass = 0
+    for i in range(len(per_step) - 1):
+        a_active = per_step[i]["moon"]["replicas"] > 0
+        b_active = per_step[i + 1]["moon"]["replicas"] > 0
+        if not a_active and b_active:
+            bypass_to_active += 1
+        elif a_active and not b_active:
+            active_to_bypass += 1
+    return {
+        "mode": "bypass-flap",
+        "steps": int(frames.shape[0]),
+        "ranks": RANKS,
+        "tokens_per_rank": int(frames.shape[2]),
+        "topk": TOPK,
+        "regimes": [m.get("frame_kind", "unknown") for m in metas],
+        "transitions": {
+            "bypass_to_active_flips": bypass_to_active,
+            "active_to_bypass_flips": active_to_bypass,
+            "identity_bypass_steps": sum(1 for r in per_step if r["moon"]["replicas"] == 0),
+            "active_replica_steps": sum(1 for r in per_step if r["moon"]["replicas"] > 0),
+        },
+        "frames": per_step,
     }
 
 
@@ -702,8 +1164,8 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.output.suffix != ".npy":
         raise ValueError(f"--output must end with .npy, got {args.output}")
-    if args.split_frames is not None and args.mode != "step-flip":
-        raise ValueError("--split-frames is only valid with --mode step-flip")
+    if args.split_frames is not None and args.mode not in ("step-flip", "bypass-flap"):
+        raise ValueError("--split-frames is only valid with multi-step modes (step-flip, bypass-flap)")
 
     if args.mode == "tail-bidir":
         arr, meta = build_tail_bidir(args.tokens, args.seed, args.owner_rank, args.non_owner_rank, args.tail_rows)
@@ -713,6 +1175,25 @@ def main(argv: list[str] | None = None) -> None:
         arr, meta = build_borrow_hotspot(args.tokens, args.seed, args.owner_rank, args.non_owner_rank, args.tail_rows)
         data = report_frame(arr, meta)
         data["mode"] = "borrow-hotspot"
+    elif args.mode == "sparse-combine-burst":
+        arr, meta = build_sparse_combine_burst(
+            args.tokens, args.seed, args.owner_rank, args.non_owner_rank, args.tail_rows
+        )
+        data = report_frame(arr, meta)
+        data["mode"] = "sparse-combine-burst"
+    elif args.mode == "all-home-empty-guest":
+        arr, meta = build_all_home_empty_guest(args.tokens, args.seed)
+        data = report_frame(arr, meta)
+        data["mode"] = "all-home-empty-guest"
+    elif args.mode == "quant-edges":
+        arr, meta = build_quant_edges(args.tokens, args.seed, args.owner_rank, args.non_owner_rank)
+        data = report_frame(arr, meta)
+        data["mode"] = "quant-edges"
+    elif args.mode == "bypass-flap":
+        arr, metas = build_bypass_flap(
+            args.tokens, args.steps, args.seed, args.owner_rank, args.non_owner_rank, args.tail_rows
+        )
+        data = report_bypass_flap(arr, metas)
     else:
         arr, metas = build_step_flip(
             args.tokens, args.steps, args.seed, args.owner_rank, args.non_owner_rank, args.tail_rows
